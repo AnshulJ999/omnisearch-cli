@@ -121,8 +121,12 @@ pub fn chromium_path() -> Option<PathBuf> {
         let p = PathBuf::from(configured);
         return p.is_file().then_some(p);
     }
-    let root = if cfg!(windows) {
+    let root = if let Some(dir) = std::env::var_os("PLAYWRIGHT_BROWSERS_PATH").filter(|d| d != "0") {
+        PathBuf::from(dir)
+    } else if cfg!(windows) {
         PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("ms-playwright")
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/ms-playwright")
     } else {
         PathBuf::from(std::env::var_os("HOME")?).join(".cache/ms-playwright")
     };
@@ -148,6 +152,24 @@ pub fn chromium_path() -> Option<PathBuf> {
         .collect();
     builds.sort();
     builds.pop().map(|(_, p)| p)
+}
+
+/// crwl saves its browser's path once and never checks it again: after a
+/// Playwright upgrade removes that browser, every crwl call with a profile
+/// fails. A saved path that is gone is pointed at the installed browser.
+pub fn repair_crwl_path() {
+    let home = std::env::var_os("CRAWL4_AI_BASE_DIRECTORY")
+        .or_else(|| std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }));
+    let Some(home) = home else { return };
+    let file = PathBuf::from(home).join(".crawl4ai").join("chromium.path");
+    let Ok(saved) = std::fs::read_to_string(&file) else { return };
+    if std::path::Path::new(saved.trim()).is_file() {
+        return;
+    }
+    if let Some(exe) = chromium_path() {
+        tracing::warn!("crwl's saved browser {} is gone; using {}", saved.trim(), exe.display());
+        let _ = std::fs::write(&file, exe.display().to_string());
+    }
 }
 
 fn drive(mut handler: Handler) -> tokio::task::JoinHandle<()> {

@@ -75,13 +75,15 @@ const fn secs(s: u64) -> Duration {
 /// The extract chain, free and honest first, paid renderers last: the
 /// direct markdown-first GET, the local browser-fingerprint fetch (only when
 /// direct was refused, see [`rung_gate`]), Jina Reader (renders JS, reads
-/// PDFs), Firecrawl (PDFs capped at 20 pages), Browserless (anti-bot last
-/// resort).
+/// PDFs), Keenable (its own indexed copies), TinyFish (renders), Firecrawl
+/// (PDFs capped at 20 pages), Browserless (anti-bot last resort).
 const EXTRACT_CHAIN: &[&str] = &[
     "direct",
     #[cfg(feature = "stealth")]
     "stealth",
     "jina",
+    "keenable",
+    "tinyfish",
     "firecrawl",
     "browserless",
 ];
@@ -106,10 +108,12 @@ pub const MODES: &[ModeSpec] = &[
             "jina",
             "brave",
             "linkup",
+            "keenable",
             "parallel",
             "tavily",
             "perplexity",
             "youcom",
+            "tinyfish",
             "donsetch",
         ],
         description: "Broad web search fused across all general-capable providers",
@@ -125,10 +129,12 @@ pub const MODES: &[ModeSpec] = &[
             "serper",
             "brave",
             "linkup",
+            "keenable",
             "parallel",
             "tavily",
             "perplexity",
             "youcom",
+            "tinyfish",
             "donsetch",
         ],
         description: "News-specific endpoints of the news-capable providers",
@@ -140,7 +146,7 @@ pub const MODES: &[ModeSpec] = &[
         mode: Mode::Academic,
         input: InputKind::Query,
         merge: MergeKind::Fused,
-        providers: &["exa", "serper", "tavily", "perplexity", "donsetch"],
+        providers: &["exa", "serper", "keenable", "tavily", "perplexity", "tinyfish", "donsetch"],
         description: "Papers, preprints, and studies on the open web (semantic + web search)",
         when_to_use: "Research by topic; for Google Scholar records (citations, PDFs) use scholar.",
         deadline: secs(30),
@@ -165,10 +171,12 @@ pub const MODES: &[ModeSpec] = &[
             "serper",
             "brave",
             "linkup",
+            "keenable",
             "parallel",
             "tavily",
             "perplexity",
             "youcom",
+            "tinyfish",
             "donsetch",
             "github",
             "xai",

@@ -51,6 +51,8 @@ dom_smoothie = "0.19"
 dom_query = { version = "0.29", default-features = false, features = ["markdown"] }
 encoding_rs = "0.8"
 uuid = { version = "1", features = ["v4"] }
+# Checksums of the tools `osearch update` downloads.
+sha2 = "0.11"
 http = "1"
 regex = "1"
 # Old runs' raw answers and results index, compressed on request.

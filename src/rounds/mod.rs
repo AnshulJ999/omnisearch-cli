@@ -50,6 +50,9 @@ pub struct Slots {
 }
 
 pub const SAME: Slots = Slots { extra: false, cap: None, guaranteed: true };
+/// Searches that match loosely (a repo's topics, awesome lists): their
+/// results are read only when they rank.
+pub const RANKED: Slots = Slots { extra: false, cap: None, guaranteed: false };
 
 /// A side query planned like a request's own: engines checked against
 /// their modes and balance, cost estimated.

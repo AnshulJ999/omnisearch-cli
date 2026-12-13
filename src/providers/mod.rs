@@ -11,6 +11,7 @@ pub mod github;
 pub mod hackernews;
 pub mod instagram;
 pub mod jina;
+pub mod keenable;
 pub mod linkup;
 pub mod parallel;
 pub mod perplexity;
@@ -26,6 +27,7 @@ pub mod telegram;
 pub mod thread;
 pub mod threads;
 pub mod tiktok;
+pub mod tinyfish;
 pub mod xai;
 pub mod xbird;
 pub mod youcom;
@@ -49,11 +51,13 @@ static ALL: &[&ProviderSpec] = &[
     &jina::SPEC,
     &brave::SPEC,
     &linkup::SPEC,
+    &keenable::SPEC,
     &parallel::SPEC,
     &tavily::SPEC,
     &perplexity::SPEC,
     &serpapi::SPEC,
     &youcom::SPEC,
+    &tinyfish::SPEC,
     &donsetch::SPEC,
     &xai::SPEC,
     &reddit::SPEC,
@@ -97,11 +101,13 @@ pub fn build_providers(ctx: &Arc<AppContext>) -> Vec<Box<dyn Adapter>> {
         Box::new(jina::Jina::new(ctx.clone())),
         Box::new(brave::Brave::new(ctx.clone())),
         Box::new(linkup::Linkup::new(ctx.clone())),
+        Box::new(keenable::Keenable::new(ctx.clone())),
         Box::new(parallel::Parallel::new(ctx.clone())),
         Box::new(tavily::Tavily::new(ctx.clone())),
         Box::new(perplexity::Perplexity::new(ctx.clone())),
         Box::new(serpapi::SerpApi::new(ctx.clone())),
         Box::new(youcom::YouCom::new(ctx.clone())),
+        Box::new(tinyfish::TinyFish::new(ctx.clone())),
         Box::new(donsetch::Donsetch),
         Box::new(xai::Xai::new(ctx.clone())),
         Box::new(reddit::Reddit::new(ctx.clone())),

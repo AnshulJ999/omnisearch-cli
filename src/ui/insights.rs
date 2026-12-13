@@ -41,12 +41,33 @@ pub struct RunNums {
     pub pages_ok: u64,
     pub pages_failed: u64,
     pub tokens: u64,
+    /// Time osearch was at work: searches, page reads and syntheses. The
+    /// hours between the rounds of a run do not count.
     pub seconds: u64,
+    /// How these numbers were worked out (`WORKED_OUT`).
+    #[serde(default)]
+    pub version: u32,
     pub engines: BTreeMap<String, EngineNums>,
     pub fetchers: BTreeMap<String, FetcherNums>,
     /// Picks by reason (question, side, solo, rank, spare, url).
     pub why: BTreeMap<String, u64>,
     pub synthesis: bool,
+}
+
+/// Raised when `work_out` changes, so numbers kept on disk are redone.
+const WORKED_OUT: u32 = 2;
+
+/// Total length of time spans, overlaps counted once (milliseconds).
+fn covered(mut spans: Vec<(u64, u64)>) -> u64 {
+    spans.sort_unstable();
+    let (mut total, mut open) = (0, 0);
+    for (start, end) in spans {
+        if end > open {
+            total += end - start.max(open);
+            open = end;
+        }
+    }
+    total
 }
 
 #[derive(Deserialize)]
@@ -97,7 +118,7 @@ fn lines<T: for<'de> Deserialize<'de>>(path: &Path) -> Vec<T> {
 }
 
 fn work_out(id: &str, dir: &Path) -> RunNums {
-    let mut n = RunNums { id: id.to_string(), mark: mark(dir), ..RunNums::default() };
+    let mut n = RunNums { id: id.to_string(), mark: mark(dir), version: WORKED_OUT, ..RunNums::default() };
     let pages = crate::run::load_pages(dir);
     let ok: HashSet<&str> = pages.iter().filter(|p| p.ok).map(|p| p.id.as_str()).collect();
     for p in &pages {
@@ -135,10 +156,10 @@ fn work_out(id: &str, dir: &Path) -> RunNums {
         }
     }
     let calls = lines::<Call>(&dir.join("calls.jsonl"));
-    let (mut first, mut last) = (u64::MAX, 0u64);
+    let mut spans: Vec<(u64, u64)> = Vec::new();
     for c in &calls {
-        first = first.min(c.ts.saturating_sub(c.elapsed_ms / 1000));
-        last = last.max(c.ts);
+        let end = c.ts * 1000;
+        spans.push((end.saturating_sub(c.elapsed_ms), end));
         if c.label.starts_with("fetch") {
             continue;
         }
@@ -149,9 +170,18 @@ fn work_out(id: &str, dir: &Path) -> RunNums {
             en.failed += 1;
         }
     }
-    if last >= first && first != u64::MAX {
-        n.seconds = last - first;
+    for tag in (1..).map(|r| format!("r{r}")).take_while(|t| dir.join(format!("request.{t}.json")).is_file()).chain(["all".into()]) {
+        let figures: Value = std::fs::read_to_string(dir.join(format!("synthesis.{tag}.json")))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null);
+        let start = figures["started"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok());
+        if let (Some(start), Some(secs)) = (start, figures["secs"].as_f64()) {
+            let start = start.timestamp_millis().max(0) as u64;
+            spans.push((start, start + (secs * 1000.0) as u64));
+        }
     }
+    n.seconds = covered(spans).div_ceil(1000);
     for round in 1.. {
         let req = dir.join(format!("request.r{round}.json"));
         let Ok(t) = std::fs::read_to_string(&req) else { break };
@@ -185,8 +215,8 @@ impl Cache {
         Self { runs: Mutex::new(runs) }
     }
 
-    /// Every run's numbers (worked out where missing or changed) and the totals.
-    pub fn all(&self) -> Value {
+    /// Every run's numbers, worked out where missing or changed.
+    fn refresh(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, RunNums>> {
         let root = crate::run::runs_root();
         let mut ids: Vec<String> = std::fs::read_dir(&root)
             .map(|d| d.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect())
@@ -196,7 +226,7 @@ impl Cache {
         let mut runs = self.runs.lock().expect("insights");
         for id in &ids {
             let dir = root.join(id);
-            let fresh = runs.get(id).is_some_and(|r| r.mark == mark(&dir));
+            let fresh = runs.get(id).is_some_and(|r| r.version == WORKED_OUT && r.mark == mark(&dir));
             if !fresh {
                 runs.insert(id.clone(), work_out(id, &dir));
                 changed = true;
@@ -210,6 +240,17 @@ impl Cache {
                 let _ = std::fs::write(cache_file(), text);
             }
         }
+        runs
+    }
+
+    /// Seconds at work per run id.
+    pub fn active(&self) -> BTreeMap<String, u64> {
+        self.refresh().iter().map(|(id, r)| (id.clone(), r.seconds)).collect()
+    }
+
+    /// Every run's numbers and the totals.
+    pub fn all(&self) -> Value {
+        let runs = self.refresh();
         let mut engines: BTreeMap<String, EngineNums> = BTreeMap::new();
         let mut fetchers: BTreeMap<String, FetcherNums> = BTreeMap::new();
         let mut why: BTreeMap<String, u64> = BTreeMap::new();

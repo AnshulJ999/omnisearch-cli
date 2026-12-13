@@ -10,8 +10,9 @@
 //!   cookies, since donsetch sends no sessions).
 //! - **2, a browser, only for pages built by JavaScript:** moli (or Obscura)
 //!   and headless Chromium over CDP, raced: the first good page wins.
-//! - **3, hard bot walls:** crawl4ai with its browser profile, then the
-//!   hosted readers (Jina, Firecrawl); otherwise an honest "bot wall".
+//! - **3, hard bot walls:** crawl4ai with its browser profile and the hosted
+//!   readers Jina and Keenable, raced; then TinyFish and Firecrawl; otherwise
+//!   an honest "bot wall".
 //! - **Last, the Wayback Machine:** its newest saved copy when the page is
 //!   gone, walled at every tier or behind a paywall, stamped with its date.
 //!
@@ -552,6 +553,10 @@ async fn chain(app: &Arc<AppContext>, url: &str, opts: &FetchOpts) -> Fetched {
     if jina {
         racers.push(("jina", 3, Box::pin(hosted_reader(app, url, "jina", opts.fresh))));
     }
+    // Keenable often holds its own copy of a page that walls every fetcher.
+    if !opts.no_paid && reader_configured(app, "keenable") && !skip("keenable") {
+        racers.push(("keenable", 3, Box::pin(hosted_reader(app, url, "keenable", opts.fresh))));
+    }
     match race(&mut trail, url, racers).await {
         Ok((name, tier, g)) => return trail.done(tier, name, g),
         Err(errors) => {
@@ -561,7 +566,7 @@ async fn chain(app: &Arc<AppContext>, url: &str, opts: &FetchOpts) -> Fetched {
         }
     }
     if !opts.no_paid {
-        for reader in ["firecrawl"] {
+        for reader in ["tinyfish", "firecrawl"] {
             if !reader_configured(app, reader) || skip(reader) {
                 continue;
             }
@@ -628,7 +633,7 @@ pub async fn fetch_via(app: &Arc<AppContext>, url: &str, via: &str, opts: &Fetch
         "obscura" => attempt!(trail, 2, "obscura", browser::obscura(url)),
         "chromium" => attempt!(trail, 2, "chromium", browser::chromium(url, cookies)),
         "crawl4ai" => attempt!(trail, 3, "crawl4ai", crawl4ai(url)),
-        "jina" | "firecrawl" => attempt!(trail, 3, via, hosted_reader(app, url, via, opts.fresh)),
+        "jina" | "keenable" | "tinyfish" | "firecrawl" => attempt!(trail, 3, via, hosted_reader(app, url, via, opts.fresh)),
         "wayback" => {
             let started = Instant::now();
             let r = match wayback::lookup(app, url).await {
@@ -644,7 +649,7 @@ pub async fn fetch_via(app: &Arc<AppContext>, url: &str, via: &str, opts: &Fetch
         },
         other => Err((
             Miss::Other,
-            format!("unknown fetcher '{other}': site, donsetch, direct, stealth, moli, obscura, chromium, crawl4ai, jina, firecrawl, wayback"),
+            format!("unknown fetcher '{other}': site, donsetch, direct, stealth, moli, obscura, chromium, crawl4ai, jina, keenable, tinyfish, firecrawl, wayback"),
         )),
     };
     let tier = trail.attempts.last().map_or(0, |a| a.tier);
@@ -726,6 +731,7 @@ async fn stealth(url: &str, cookies: bool) -> TierResult {
 /// crawl4ai through `crwl`, with its browser profile, scrolled to the end so
 /// content loaded on scroll is in.
 async fn crawl4ai(url: &str) -> TierResult {
+    browser::repair_crwl_path();
     let profile = crate::config::get().tools.crwlprofile.clone();
     let mut args = vec![url.to_string(), "-o".into(), "markdown".into(), "-c".into(), "scan_full_page=true".into()];
     if !profile.is_empty() {

@@ -21,14 +21,15 @@ jobs:
         include:
           - { os: windows-latest, target: x86_64-pc-windows-msvc, archive: zip }
           - { os: windows-11-arm, target: aarch64-pc-windows-msvc, archive: zip }
-          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, archive: tar.gz }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, archive: tar.gz }
+          # The oldest Ubuntu offered: a build runs on that glibc and newer.
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, archive: tar.gz }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, archive: tar.gz }
           - { os: macos-15, target: aarch64-apple-darwin, archive: tar.gz }
           - { os: macos-15-intel, target: x86_64-apple-darwin, archive: tar.gz }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -88,7 +89,7 @@ jobs:
             shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: osearch-${{ matrix.target }}
           path: |
@@ -101,11 +102,11 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           draft: true

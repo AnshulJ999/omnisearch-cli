@@ -37,16 +37,49 @@ pub async fn run(
     only_providers: &Option<Vec<String>>,
     opts: &SearchOpts,
 ) -> Result<SearchResponse, SearchError> {
+    let mut adapters = providers::build_providers(&ctx);
+    let mut only = only_providers.clone();
+    let spent = SPENT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if !spent.is_empty() {
+        adapters.retain(|a| !spent.contains_key(a.name()));
+        if let Some(list) = only.as_mut() {
+            list.retain(|e| !spent.contains_key(e.as_str()));
+            if list.is_empty() {
+                return Err(SearchError::AllProvidersFailed { failed: spent.into_values().collect(), cost: None });
+            }
+        }
+    }
     let request = Request {
         query,
         mode,
         count,
-        only: only_providers.as_deref(),
+        only: only.as_deref(),
         opts,
         deadline: registry::spec(mode).deadline,
         straggler_cap: registry::spec(mode).straggler_cap,
     };
-    execute_with(providers::build_providers(&ctx), &request).await
+    let answer = execute_with(adapters, &request).await;
+    let failed = match &answer {
+        Ok(r) => r.metadata.provider_failures.as_slice(),
+        Err(SearchError::AllProvidersFailed { failed, .. }) => failed.as_slice(),
+        Err(_) => &[],
+    };
+    for f in failed.iter().filter(|f| f.category == FailureCategory::BillingQuota) {
+        SPENT.lock().unwrap_or_else(|e| e.into_inner()).insert(f.provider.clone(), f.clone());
+    }
+    answer
+}
+
+/// Engines whose allowance ran out during this run, with the failure that
+/// said so: the run's later searches leave them out.
+static SPENT: std::sync::Mutex<BTreeMap<String, ProviderFailure>> = std::sync::Mutex::new(BTreeMap::new());
+
+/// One log line per engine and reason, however many searches hit it.
+fn warn_once(line: String) {
+    static SEEN: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    if SEEN.lock().unwrap_or_else(|e| e.into_inner()).insert(line.clone()) {
+        tracing::warn!("{line}");
+    }
 }
 
 /// One search, independent of where adapters come from (tests pass fakes).
@@ -149,12 +182,12 @@ pub(crate) async fn execute_with(
                 buckets.push((name.to_string(), out.results));
             }
             Outcome::Rejected(f, out) => {
-                tracing::warn!("{name}: {}", redact_secrets(&f.reason));
+                warn_once(format!("{name}: {}", redact_secrets(&f.reason)));
                 by_provider.insert(name.to_string(), answered_cost(&out));
                 failures.push(f);
             }
             Outcome::Failed(f) => {
-                tracing::warn!("{name}: {}", redact_secrets(&f.reason));
+                warn_once(format!("{name}: {}", redact_secrets(&f.reason)));
                 if providers::billed_failure(f.category) {
                     if let Some(c) = sent_cost {
                         by_provider.insert(name.to_string(), c);
@@ -163,7 +196,7 @@ pub(crate) async fn execute_with(
                 failures.push(f);
             }
             Outcome::TimedOut => {
-                tracing::warn!("{name}: still running when the search stopped waiting");
+                warn_once(format!("{name}: still running when the search stopped waiting"));
                 if let Some(c) = sent_cost {
                     by_provider.insert(name.to_string(), c);
                 }

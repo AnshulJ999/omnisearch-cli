@@ -20,6 +20,8 @@ export interface RunRow {
   pages: number;
   cost_usd: number;
   synthesis: boolean;
+  /** Seconds osearch was at work; the gaps between rounds do not count. */
+  active_s: number | null;
 }
 
 export interface Section {

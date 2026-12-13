@@ -18,6 +18,7 @@ osearch read p3                           # a page's outline: sections with toke
 osearch read p3#4                         # one section
 osearch grep "words" --run RUN            # matching lines across a run
 osearch runs --find "topic"               # was this researched before?
+osearch reddit top <subreddit>            # its top posts as a table: score, comments, date, thread (--period, --limit)
 osearch doctor                            # what is set up
 ```
 
@@ -37,7 +38,7 @@ Leave the other fields out unless you have a reason. Page counts, width, cost ca
 - **Continue instead of starting over:** going deeper on the same question, `--parent RUN` (or `"parent"`) adds a round to the same run; pages already read are skipped. `osearch fetch <url> --parent RUN` adds pages to the latest round. A new subject reads better as a new run.
 - **The output is sized to be read whole.** The run id and the synthesis's status and short answer come first; cutting the output with `head` or `tail` loses the searches or the pages.
 - **Pass `--run RUN` to `read` and `grep`** when other sessions may be researching too.
-- **Dates:** `-f week|month|year` limits searches by date where the engines allow it; each page carries its own date in its `Source:` line. Weigh a page by its age.
+- **Dates:** `-f week|month|year` limits searches by date where the engines allow it; each page carries its own date in its `Source:` line. Weigh a page by its age. A Reddit thread marked `INCOMPLETE COPY` may be missing comments: `osearch fetch <url> --parent RUN --refetch` reads it live.
 - **Background work:** a run returns once it has enough good pages; slow ones keep fetching and land in the same run. When the summary says something is still running, start `osearch wait RUN` as a background command and carry on.
 - **AI synthesis**, when set up: a cited answer with every quote marked `[verified]` or `[not found in pN]`. A good first read, still a lead: check the points your answer rests on in the cited sections. Each round gets its own, from that round's pages with earlier rounds' answers as background (`osearch synth RUN --all` reads the whole run); `"synth": false` in a request skips it for that round.
 - **Research mode costs real money.** `osearch research "question"` without `--approved` only prints an estimate; show it to the user and ask first.

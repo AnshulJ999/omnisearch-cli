@@ -1,0 +1,33 @@
+{
+  "query": "restic prune memory usage",
+  "mode": "pro",
+  "results": [
+    {
+      "title": "Another memory usage question",
+      "url": "https://forum.restic.net/t/another-memory-usage-question/10783",
+      "description": "",
+      "snippet": "force for memory usage is the in-memory index which needs (according to the restic in-code docu) around 62 bytes per entry plus overhead (mainly from storing this in a map and GC overhead, IIRC).\nSo, besides potential optimizations within restic (which are out of scope for this question), the only thing you can do as user is try to reduce the number of blobs in the repository. This can be",
+      "published_at": "2026-04-08T12:07:51Z",
+      "acquired_at": "2026-11-27T23:00:05Z"
+    },
+    {
+      "title": "Restic prune/check reliably OOM-crashing 8GB TrueNAS box",
+      "url": "https://forum.restic.net/t/restic-prune-check-reliably-oom-crashing-8gb-truenas-box/10913/2",
+      "description": "",
+      "snippet": "number of blobs in you repository. As you said, the basic steps in prune are:\n- read the repository index (i.e. information about every blob stored in the repo)\n- check all snapshots/trees for used/unused blobs\n- remove or repack pack files to reduce the number of unused blobs and free space\nFor the memory consumption the first step is the main contributor.\nIf the repository contains too many",
+      "published_at": "2026-07-06T12:21:37Z",
+      "acquired_at": "2026-11-14T14:41:03Z"
+    }
+  ],
+  "usage": {
+    "sku": "search.pro",
+    "amount": 1,
+    "credits": 1,
+    "paid": false,
+    "cost": {
+      "amount": 0.004,
+      "amount_decimal": "0.004",
+      "currency": "usd"
+    }
+  }
+}

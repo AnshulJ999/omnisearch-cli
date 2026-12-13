@@ -73,6 +73,10 @@ pub struct Request {
     /// also on when a query sets `since`.
     #[serde(default)]
     pub fresh: bool,
+    /// Read `urls` again even when the run already has them (a copy that came
+    /// back cut short); the new copy gets its own page number.
+    #[serde(default)]
+    pub refetch: bool,
     /// Add GitHub code search (repos whose files use the query's words).
     #[serde(default)]
     pub code_search: bool,
@@ -267,8 +271,8 @@ struct UrlRow {
     round: usize,
 }
 
-const SEMANTIC: &[&str] = &["exa", "youcom", "parallel", "linkup"];
-const KEYWORDS: &[&str] = &["tavily", "jina", "youcom", "donsetch", "serper", "brave"];
+const SEMANTIC: &[&str] = &["exa", "youcom", "parallel", "linkup", "keenable"];
+const KEYWORDS: &[&str] = &["tavily", "jina", "youcom", "donsetch", "serper", "brave", "tinyfish"];
 
 fn parse_mode(s: &str) -> Option<Mode> {
     use clap::ValueEnum;
@@ -745,7 +749,7 @@ pub async fn run(app: Arc<AppContext>, req: Request) -> Result<Outcome, crate::e
     // Each pick: the address, the search that led to it, and why it was picked.
     let mut picks: Vec<Pick> = Vec::new();
     for u in &req.urls {
-        if !run.has_url(u) {
+        if req.refetch || !run.has_url(u) {
             picks.push((u.clone(), "url".into(), "url"));
         }
     }
@@ -1003,7 +1007,15 @@ async fn build_index(
     let mut rows: HashMap<String, UrlRow> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
     let mut answers: Vec<(String, String, String)> = Vec::new();
-    let mut failures: Vec<String> = Vec::new();
+    // (what failed and why) -> the searches it failed on.
+    let mut failed: Vec<(String, Vec<String>)> = Vec::new();
+    let mut fail = |what: String, label: &str| match failed.iter_mut().find(|(w, _)| *w == what) {
+        Some((_, labels)) => labels.push(label.to_string()),
+        None => failed.push((what, vec![label.to_string()])),
+    };
+    let why = |f: &crate::types::ProviderFailure| {
+        format!("{} [{}] {}", f.provider, f.category.as_str(), crate::providers::thread::clip(&f.reason, 200))
+    };
     let mut cost_micros = 0u64;
     // One line per search (what it asked, found and from whom), then the
     // community and found-by-one-engine lines in `coverage`.
@@ -1025,7 +1037,7 @@ async fn build_index(
             Ok(resp) => {
                 cost_micros += resp.metadata.cost.as_ref().map_or(0, |c| c.micros);
                 for f in &resp.metadata.provider_failures {
-                    failures.push(format!("{} {}: [{}] {}", p.label, f.provider, f.category.as_str(), crate::providers::thread::clip(&f.reason, 200)));
+                    fail(why(f), &p.label);
                 }
                 for w in &resp.metadata.warnings {
                     warnings.push(format!("{}: {w}", p.label));
@@ -1138,11 +1150,13 @@ async fn build_index(
                     p.mode,
                     crate::providers::thread::clip(&p.query, 120)
                 ));
-                failures.push(format!("{}: {}", p.label, crate::errors::redact_secrets(&e.to_string())));
-                if let crate::errors::SearchError::AllProvidersFailed { failed, .. } = e {
-                    for f in failed {
-                        failures.push(format!("  {} [{}] {}", f.provider, f.category.as_str(), crate::providers::thread::clip(&f.reason, 200)));
+                match e {
+                    crate::errors::SearchError::AllProvidersFailed { failed, .. } if !failed.is_empty() => {
+                        for f in failed {
+                            fail(why(f), &p.label);
+                        }
                     }
+                    e => fail(crate::errors::redact_secrets(&e.to_string()), &p.label),
                 }
             }
         }
@@ -1212,6 +1226,13 @@ async fn build_index(
         }
     }
 
+    let failures = failed
+        .into_iter()
+        .map(|(what, labels)| match labels.len() {
+            1 => format!("{}: {what}", labels[0]),
+            n => format!("{what} (on {n} searches: {})", labels.join(", ")),
+        })
+        .collect();
     Index { ranked, searches, coverage, only, answers, failures, warnings, cost_micros }
 }
 

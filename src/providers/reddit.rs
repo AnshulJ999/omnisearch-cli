@@ -509,8 +509,8 @@ fn unescape(s: &str) -> String {
 
 /// A subreddit's top threads of the past year with their vote and comment
 /// counts (the listing partial serves them without a login).
-pub async fn subreddit_top(ctx: &AppContext, sub: &str, timeout: Duration) -> Result<Vec<SearchResult>, String> {
-    let url = format!("{LIVE}/svc/shreddit/community-more-posts/top/?name={sub}&t=year");
+pub async fn subreddit_top(ctx: &AppContext, sub: &str, period: &str, timeout: Duration) -> Result<Vec<SearchResult>, String> {
+    let url = format!("{LIVE}/svc/shreddit/community-more-posts/top/?name={sub}&t={period}");
     let body = rss_get(ctx, Keyless::Listing, &url, timeout).await?;
     let doc = Document::from(body.as_str());
     let mut out = Vec::new();
@@ -941,8 +941,6 @@ struct ArchiveList<T> {
 #[derive(Debug, Deserialize)]
 struct ArchivePost {
     #[serde(default)]
-    id: String,
-    #[serde(default)]
     title: String,
     #[serde(default)]
     author: String,
@@ -1122,9 +1120,20 @@ fn stale(post: &Result<(Post, PostMeta), String>, tree: &Result<(Vec<Comment>, u
             return Some(format!("the post is {} old", age(hours * 3600.0)));
         }
     }
-    let n = meta.num_comments.unwrap_or(0);
+    let n = meta.num_comments.unwrap_or(0).max(0) as usize;
     let have = tree.as_ref().map_or(0, |t| t.0.len());
-    (n > 0 && have == 0).then(|| format!("the archive has none of its {n} comments"))
+    if n > 0 && have == 0 {
+        return Some(format!("the archive has none of its {n} comments"));
+    }
+    if n >= 5 && have * 2 < n {
+        return Some(format!("the archive has {have} of its {n} comments"));
+    }
+    // Saved right after posting: comments that came later are unknown.
+    let saved = meta.created.zip(meta.retrieved).map(|(c, r)| r - c).filter(|s| *s < 3600.0);
+    match saved {
+        Some(s) if have == 0 => Some(format!("the archive saved it {} after posting, before any comments", age(s))),
+        _ => None,
+    }
 }
 
 /// `8 s`, `3 h`, `2 days`.
@@ -1163,7 +1172,7 @@ fn archive_stamp(meta: &PostMeta, not_live: Option<&str>) -> String {
         _ => "Reddit archive copy (Arctic Shift); scores as the archive last saved them".to_string(),
     };
     if let Some(why) = not_live.filter(|w| !w.is_empty()) {
-        s.push_str(&format!(" (not read live: {why})"));
+        s = format!("INCOMPLETE COPY, not read live ({why}) · {s}");
     }
     s
 }
@@ -1250,9 +1259,33 @@ fn slug_title(url: &str) -> String {
 // ---------------------------------------------------------------------------
 // Calls
 
+/// Archive posts read so far in this process: id to a one-post answer.
+static POSTS: std::sync::LazyLock<Mutex<HashMap<String, String>>> = std::sync::LazyLock::new(Default::default);
+/// Post ids waiting for the next archive call.
+static WANTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static POSTS_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn wanted() -> std::sync::MutexGuard<'static, Vec<String>> {
+    WANTED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Keep every post of an archive answer, and return them by id.
+fn keep_posts(body: &str) -> Vec<(String, serde_json::Value)> {
+    let Ok(mut v) = serde_json::from_str::<serde_json::Value>(body) else { return Vec::new() };
+    let Some(list) = v["data"].as_array_mut().map(std::mem::take) else { return Vec::new() };
+    let mut posts = POSTS.lock().unwrap_or_else(|e| e.into_inner());
+    list.into_iter()
+        .filter_map(|p| {
+            let id = p["id"].as_str()?.to_ascii_lowercase();
+            posts.insert(id.clone(), serde_json::json!({ "data": [&p] }).to_string());
+            Some((id, p))
+        })
+        .collect()
+}
+
 impl Reddit {
     /// Creation dates (YYYY-MM-DD) of threads by post id, from the archive,
-    /// at most 100 ids a call.
+    /// at most 100 ids a call. The posts are kept for the reads that follow.
     pub async fn archive_dates(&self, ids: &[String]) -> HashMap<String, String> {
         let mut out = HashMap::new();
         if !routes().archive {
@@ -1261,15 +1294,55 @@ impl Reddit {
         for chunk in ids.chunks(100) {
             let path = format!("posts/ids?ids={}", chunk.join(","));
             let Ok(body) = self.archive_get(&path, Duration::from_secs(15)).await else { continue };
-            let Ok(list) = serde_json::from_str::<ArchiveList<ArchivePost>>(&body) else { continue };
-            for p in list.data {
-                if let Some(t) = p.created_utc {
+            for (id, post) in keep_posts(&body) {
+                if let Some(t) = post["created_utc"].as_f64() {
                     let date: String = thread::iso_from_unix(t as i64).chars().take(10).collect();
-                    out.insert(p.id.to_ascii_lowercase(), date);
+                    out.insert(id, date);
                 }
             }
         }
         out
+    }
+
+    /// One post from the archive. A run asks for its threads all at once and
+    /// the archive refuses bursts, but takes 100 ids a call: lookups that
+    /// arrive together go out as one.
+    async fn archive_post(&self, id: &str, timeout: Duration) -> Result<(Post, PostMeta), String> {
+        let id = id.to_ascii_lowercase();
+        let kept = || POSTS.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned();
+        if let Some(body) = kept() {
+            return parse_archive_post(&body);
+        }
+        wanted().push(id.clone());
+        let lookup = async {
+            // A moment for the run's other threads to join.
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            let _turn = POSTS_TURN.lock().await;
+            if let Some(body) = kept() {
+                return parse_archive_post(&body);
+            }
+            let mut ids = vec![id.clone()];
+            ids.extend({
+                let mut w = wanted();
+                w.retain(|x| *x != id);
+                let n = w.len().min(99);
+                w.drain(..n).collect::<Vec<_>>()
+            });
+            match self.archive_get(&format!("posts/ids?ids={}", ids.join(",")), timeout).await {
+                Ok(body) => {
+                    keep_posts(&body);
+                    kept().map_or_else(|| Err(archive_error("no such post")), |b| parse_archive_post(&b))
+                }
+                Err(e) => {
+                    // The others ask again, together, on their own turn.
+                    wanted().extend(ids.into_iter().skip(1));
+                    Err(e)
+                }
+            }
+        };
+        tokio::time::timeout(timeout, lookup)
+            .await
+            .unwrap_or_else(|_| Err(archive_error("no answer in time")))
     }
 
     async fn archive_get(&self, path: &str, timeout: Duration) -> Result<String, String> {
@@ -1302,11 +1375,7 @@ impl Reddit {
             let off = "archive off (SEARCH_REDDIT_ROUTE=live)".to_string();
             return (Err(off.clone()), Err(off));
         }
-        let post = async {
-            self.archive_get(&format!("posts/ids?ids={id}"), timeout)
-                .await
-                .and_then(|b| parse_archive_post(&b))
-        };
+        let post = self.archive_post(id, timeout);
         let tree = async {
             self.archive_get(&format!("comments/tree?link_id=t3_{id}&limit=9999"), timeout)
                 .await
@@ -1608,9 +1677,9 @@ pub async fn login_search(
     Ok(out)
 }
 
-/// Old Reddit's search inside one subreddit with the saved login: top of
-/// the past year (the threads there about the question, best-voted first),
-/// or with `freshness` the most relevant of that period.
+/// Old Reddit's search inside one subreddit with the saved login, most
+/// relevant first, of the past year or of `freshness`. Sorted by top it
+/// returns the year's popular posts, which barely match the question.
 pub async fn login_subreddit_search(
     sub: &str,
     query: &str,
@@ -1618,12 +1687,97 @@ pub async fn login_subreddit_search(
     freshness: Option<&str>,
 ) -> Result<Vec<SearchResult>, String> {
     let q: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
-    let order = match freshness {
-        Some(_) => format!("sort=relevance&t={}", window(freshness, "year")),
-        None => "sort=top&t=year".to_string(),
-    };
-    let url = format!("https://old.reddit.com/r/{sub}/search?q={q}&restrict_sr=on&{order}");
+    let url = format!(
+        "https://old.reddit.com/r/{sub}/search?q={q}&restrict_sr=on&sort=relevance&t={}",
+        window(freshness, "year")
+    );
     login_page(&url, count).await.map(|(list, _)| list)
+}
+
+/// A subreddit's top posts of a period through the saved login, best first,
+/// paged until `limit`: title, score, comment count and date.
+pub async fn login_top(sub: &str, period: &str, limit: usize) -> Result<Vec<SearchResult>, String> {
+    let mut out: Vec<SearchResult> = Vec::new();
+    let mut after = String::new();
+    while out.len() < limit {
+        acquire(Duration::from_secs(12)).await?;
+        let url = format!("https://old.reddit.com/r/{sub}/top/.json?sort=top&t={period}&limit=100&raw_json=1{after}");
+        let (status, body) = login_get(&url, "direct").await?;
+        if !(200..300).contains(&status) {
+            return Err(match status {
+                404 => format!("r/{sub} does not exist"),
+                403 => format!("r/{sub} is private, or the login was refused (HTTP 403)"),
+                s => format!("HTTP {s}"),
+            });
+        }
+        let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| format!("not a post list ({e})"))?;
+        let posts = v.pointer("/data/children").and_then(|c| c.as_array()).cloned().unwrap_or_default();
+        // An unknown name is answered with a search for subreddits like it.
+        if posts.iter().any(|p| p["kind"] == "t5") {
+            return Err(format!("r/{sub} does not exist"));
+        }
+        let before = out.len();
+        for p in posts.iter().filter(|p| p["kind"] == "t3") {
+            let d = &p["data"];
+            let (score, comments) = (d["score"].as_i64().unwrap_or(0), d["num_comments"].as_i64().unwrap_or(0));
+            out.push(SearchResult {
+                title: d["title"].as_str().unwrap_or_default().to_string(),
+                url: format!("{LIVE}{}", d["permalink"].as_str().unwrap_or_default()),
+                snippet: format!("r/{sub} · {score} votes · {comments} comments"),
+                source: "reddit".into(),
+                published: d["created_utc"].as_f64().map(|t| thread::iso_from_unix(t as i64)),
+                image_url: None,
+                extra: Some(serde_json::json!({ "score": score, "num_comments": comments, "route": "login-top" })),
+            });
+        }
+        match v.pointer("/data/after").and_then(|a| a.as_str()) {
+            Some(a) if out.len() > before => after = format!("&after={a}"),
+            _ => break,
+        }
+    }
+    out.truncate(limit);
+    Ok(out)
+}
+
+/// `osearch reddit top`: a subreddit's top posts as a table (or JSON). The
+/// saved login pages through as many as asked; without one, Reddit's public
+/// listing gives the first page.
+pub async fn top_command(ctx: &Arc<AppContext>, sub: &str, period: &str, limit: usize, json: bool) -> Result<i32, SearchError> {
+    let bad = |message: String| SearchError::InvalidInput { message };
+    let sub = sub.trim().trim_start_matches('/').trim_start_matches("r/").trim_end_matches('/').to_string();
+    if !valid_sub(&sub) {
+        return Err(bad(format!("'{sub}' is not a subreddit name")));
+    }
+    let limit = limit.clamp(1, 1000);
+    let (posts, note) = if has_login(&run_account()) || has_login("main") {
+        let (r, note) = crate::rounds::reddit::logged_in(|| login_top(&sub, period, limit), limit.div_ceil(100)).await;
+        (r.map_err(bad)?, note)
+    } else {
+        let mut list = subreddit_top(ctx, &sub, period, Duration::from_secs(20)).await.map_err(bad)?;
+        list.truncate(limit);
+        (list, Some("no Reddit login saved: the first page of the public list (`osearch login reddit.com` gives the rest)".to_string()))
+    };
+    let field = |r: &SearchResult, k: &str| r.extra.as_ref().and_then(|e| e[k].as_i64()).unwrap_or(0);
+    let day = |r: &SearchResult| r.published.as_deref().unwrap_or("").chars().take(10).collect::<String>();
+    if json {
+        let rows: Vec<serde_json::Value> = posts
+            .iter()
+            .map(|r| serde_json::json!({ "score": field(r, "score"), "comments": field(r, "num_comments"), "date": day(r), "title": r.title, "url": r.url }))
+            .collect();
+        crate::output::json::render_value(&serde_json::json!({ "status": "success", "subreddit": sub, "period": period, "note": note, "posts": rows }));
+        return Ok(0);
+    }
+    println!("r/{sub} · top posts, {} · {} posts", if period == "all" { "all time".to_string() } else { format!("past {period}") }, posts.len());
+    if let Some(n) = note {
+        println!("note: {n}");
+    }
+    println!("{:>6} {:>8}  {:<10}  title · thread", "score", "comments", "date");
+    for r in &posts {
+        let link = thread_ref(&r.url).map_or_else(|| r.url.clone(), |(_, id)| format!("https://redd.it/{id}"));
+        println!("{:>6} {:>8}  {:<10}  {} · {link}", field(r, "score"), field(r, "num_comments"), day(r), thread::clip(&r.title, 140));
+    }
+    println!("Read a thread: osearch fetch <its address>");
+    Ok(0)
 }
 
 /// A comment-search hit on Reddit's search page (one result unit).

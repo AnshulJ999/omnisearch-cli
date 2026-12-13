@@ -100,6 +100,11 @@ pub async fn fetch(url: &str, links: bool) -> TierResult {
 /// with no title (a plain `.md` file) starts with the URL alone, and its own
 /// first heading becomes the title.
 fn to_got(final_url: &str, content: &str) -> Got {
+    // A page donsetch read before can start with its own note on what changed.
+    let content = match content.split_once('\n') {
+        Some((note, rest)) if note.starts_with("*[") && note.trim_end().ends_with("]*") => rest.trim_start(),
+        _ => content,
+    };
     let lines: Vec<&str> = content.lines().collect();
     let mut title = final_url.to_string();
     let mut next = 0;

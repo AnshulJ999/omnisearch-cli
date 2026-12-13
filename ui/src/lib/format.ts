@@ -16,7 +16,7 @@ export function when(d: Date | null): string {
   if (!d) return "unknown time";
   const now = new Date();
   const sameDay = d.toDateString() === now.toDateString();
-  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: true });
   if (sameDay) return `today ${time}`;
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
@@ -47,6 +47,14 @@ export function ms(n: number): string {
   if (n >= 60_000) return `${(n / 60_000).toFixed(1)} min`;
   if (n >= 1000) return `${(n / 1000).toFixed(1)} s`;
   return `${Math.round(n)} ms`;
+}
+
+/** Seconds as people say them: 45 s, 3 min 20 s, 1 h 5 min. */
+export function duration(s: number): string {
+  if (s < 60) return `${Math.round(s)} s`;
+  const min = Math.floor(s / 60);
+  if (min < 60) return s % 60 >= 1 ? `${min} min ${Math.floor(s % 60)} s` : `${min} min`;
+  return min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`;
 }
 
 export function pct(part: number, whole: number): string {

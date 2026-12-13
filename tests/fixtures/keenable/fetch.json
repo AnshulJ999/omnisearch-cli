@@ -1,0 +1,27 @@
+{
+  "status": "ok",
+  "results": [
+    {
+      "url": "https://example.com/",
+      "title": "Example Domain",
+      "content": "This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.",
+      "description": "",
+      "image": null,
+      "favicon": "https://example.com/favicon.ico",
+      "truncated": false,
+      "total_chars": 156,
+      "status": "ok",
+      "usage": {
+        "sku": "fetch",
+        "amount": 1,
+        "credits": 1,
+        "paid": false,
+        "cost": {
+          "amount": 0.004,
+          "amount_decimal": "0.004",
+          "currency": "usd"
+        }
+      }
+    }
+  ]
+}

@@ -86,6 +86,10 @@ pub struct ApiKeys {
     pub xai: String,
     #[serde(default)]
     pub youcom: String,
+    #[serde(default)]
+    pub keenable: String,
+    #[serde(default)]
+    pub tinyfish: String,
 }
 
 impl ApiKeys {
@@ -106,6 +110,8 @@ impl ApiKeys {
             "browserless" => &self.browserless,
             "xai" => &self.xai,
             "youcom" => &self.youcom,
+            "keenable" => &self.keenable,
+            "tinyfish" => &self.tinyfish,
             _ => return None,
         };
         Some(v.as_str())
@@ -1069,18 +1075,18 @@ pub fn config_set(key: &str, value: &str) -> Result<(), SearchError> {
             )))
         }
     }
-    // The edited file must still load (a negative count, a number out of
-    // range), or nothing is written.
-    let text = toml::to_string(&doc).map_err(|e| SearchError::Config(e.to_string()))?;
+    write_doc(&path, &doc, key, value)
+}
+
+/// Save the edited file. It must still load (a negative count, a number out
+/// of range, a missing field), or nothing is written.
+fn write_doc(path: &std::path::Path, doc: &toml::Table, key: &str, value: &str) -> Result<(), SearchError> {
+    let text = toml::to_string(doc).map_err(|e| SearchError::Config(e.to_string()))?;
     Figment::new()
         .merge(Serialized::defaults(AppConfig::default()))
         .merge(Toml::string(&text))
         .extract::<AppConfig>()
         .map_err(|e| SearchError::Config(format!("{key} = {value} is not a valid value: {e}")))?;
-    write_doc(&path, &doc)
-}
-
-fn write_doc(path: &std::path::Path, doc: &toml::Table) -> Result<(), SearchError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -1092,7 +1098,8 @@ fn write_doc(path: &std::path::Path, doc: &toml::Table) -> Result<(), SearchErro
 
 /// `config set balance.<service>.<field> <value>`: amount, unitprice (numbers),
 /// resetday (a day), kind, unit, expires, checked (text), plentiful (true/false).
-/// Setting the amount of a onetime or expiring balance also dates it today.
+/// Setting the amount also dates it today. A service with no balance yet
+/// starts from its amount, as US dollars a month; the other fields change that.
 fn set_balance(
     path: &std::path::Path,
     mut doc: toml::Table,
@@ -1128,9 +1135,18 @@ fn set_balance(
     let toml::Value::Table(balance) = balance else {
         return Err(SearchError::Config("'balance' in the config file is not a table".into()));
     };
-    let entry = balance
-        .entry(service)
-        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    if !balance.contains_key(service) && field != "amount" {
+        return Err(SearchError::Config(format!(
+            "balance.{service} has no amount yet: start with `osearch config set balance.{service}.amount <number>` (US dollars a month until you set kind, unit and unitprice)"
+        )));
+    }
+    let entry = balance.entry(service).or_insert_with(|| {
+        let mut t = toml::Table::new();
+        t.insert("kind".into(), toml::Value::String("monthly".into()));
+        t.insert("unit".into(), toml::Value::String("usd".into()));
+        t.insert("unitprice".into(), toml::Value::Float(1.0));
+        toml::Value::Table(t)
+    });
     let toml::Value::Table(entry) = entry else {
         return Err(SearchError::Config(format!("'balance.{service}' is not a table")));
     };
@@ -1139,5 +1155,24 @@ fn set_balance(
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         entry.insert("checked".into(), toml::Value::String(today));
     }
-    write_doc(path, &doc)
+    write_doc(path, &doc, &format!("balance.{service}.{field}"), value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A first balance set field by field once left a file that stopped
+    /// every command from loading its config.
+    #[test]
+    fn a_first_balance_always_leaves_a_config_that_loads() {
+        let path = std::env::temp_dir().join(format!("osearch-test-config-{}.toml", std::process::id()));
+        assert!(set_balance(&path, toml::Table::new(), "exa", "kind", "onetime").is_err());
+        assert!(!path.exists());
+        set_balance(&path, toml::Table::new(), "exa", "amount", "30").unwrap();
+        let doc: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+        let a: crate::budget::Allowance = doc["balance"]["exa"].clone().try_into().unwrap();
+        assert_eq!((a.amount, a.unit.as_str(), a.unitprice), (30.0, "usd", 1.0));
+        let _ = std::fs::remove_file(&path);
+    }
 }

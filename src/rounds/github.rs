@@ -3,7 +3,7 @@
 //! code mode the top repo's topics, recently active projects, awesome lists
 //! and, for "examples of X" questions, code search.
 
-use super::{carrying_words, local_response, plan_side, squash, Responses, RoundOut, Slots, SAME};
+use super::{carrying_words, local_response, plan_side, squash, Responses, RoundOut, Slots, RANKED, SAME};
 use crate::context::AppContext;
 use crate::research::{search_cached, Planned, QuerySpec, Request};
 use crate::run::raw;
@@ -351,7 +351,7 @@ pub async fn round(
                 Ok((results, lists)) if !results.is_empty() => {
                     let q = format!("awesome lists: {}", lists.join(", "));
                     out.responses.push((label.clone(), Ok(local_response("awesome", &q, Mode::Code, results))));
-                    out.planned.push(Planned::local(p, label, q, Mode::Code, "awesome", SAME));
+                    out.planned.push(Planned::local(p, label, q, Mode::Code, "awesome", RANKED));
                 }
                 Ok(_) => {}
                 Err(e) => out.notes.push(format!("{label}: awesome lists: {e}")),
@@ -376,7 +376,7 @@ pub async fn round(
             }
         }
         for (label, query) in searches {
-            out.planned.push(Planned::local(p, label, query, Mode::Code, "github", SAME));
+            out.planned.push(Planned::local(p, label, query, Mode::Code, "github", RANKED));
         }
     }
     out

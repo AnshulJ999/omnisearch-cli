@@ -1,6 +1,6 @@
 //! Outside programs OmniSearch calls: where each one is, its version, and one
-//! bounded run with the output kept. Nothing is pinned: whatever is installed
-//! runs, and every caller checks the fields and exit codes it relies on
+//! bounded run with the output kept. Whatever version is installed runs, and
+//! every caller checks the fields and exit codes it relies on
 //! ([`contract_warning`]), so a changed tool fails loudly and falls through.
 
 use std::path::{Path, PathBuf};
@@ -56,8 +56,8 @@ impl Tool {
     }
 }
 
-/// OmniSearch's own tools folder: donsetch and Obscura live here, installed
-/// and updated by `osearch update`.
+/// OmniSearch's own tools folder: donsetch, moli and Obscura live here,
+/// installed and updated by `osearch update`.
 pub fn tools_dir() -> PathBuf {
     crate::config::data_dir().join("tools")
 }
@@ -105,10 +105,18 @@ pub async fn run(tool: Tool, args: &[String], timeout: Duration) -> Result<Ran, 
     run_env(tool, args, timeout, &[]).await
 }
 
+/// donsetch's own browser opens visible windows, and osearch has a browser
+/// tier of its own.
+const DONSETCH_ENV: [(&str, &str); 2] = [("DONSETCH_BROWSER__TIER", "off"), ("DONSETCH_NO_AUTO_BLADEBRO", "1")];
+
 /// `run` with extra environment variables for the tool.
 pub async fn run_env(tool: Tool, args: &[String], timeout: Duration, env: &[(&str, &str)]) -> Result<Ran, String> {
     let path = locate(tool).ok_or_else(|| format!("{} is not installed", tool.name()))?;
-    run_path(tool.name(), &path, args, timeout, env).await
+    let mut env = env.to_vec();
+    if tool == Tool::Donsetch {
+        env.extend(DONSETCH_ENV);
+    }
+    run_path(tool.name(), &path, args, timeout, &env).await
 }
 
 async fn run_path(

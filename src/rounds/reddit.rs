@@ -78,7 +78,7 @@ fn threads<'a>(items: impl Iterator<Item = &'a crate::types::SearchResult>) -> V
 /// the main login within the run's allowance (`calls` pages), with a note.
 /// Side by side (`research.redditsidebyside`), every other search goes
 /// through the main login first, within the same allowance.
-async fn logged_in<F, Fut>(search: F, calls: usize) -> (Result<Vec<crate::types::SearchResult>, String>, Option<String>)
+pub(crate) async fn logged_in<F, Fut>(search: F, calls: usize) -> (Result<Vec<crate::types::SearchResult>, String>, Option<String>)
 where
     F: Fn() -> Fut,
     Fut: std::future::Future<Output = Result<Vec<crate::types::SearchResult>, String>>,
@@ -203,8 +203,8 @@ async fn discover(app: Arc<AppContext>, query: &str, no_cache: bool) -> Vec<Stri
 
 /// Search inside each of the question's subreddits: those the request
 /// named, the two its threads came from most, then ones found by name, at
-/// most `research.redditsubs`. With the login, Reddit's own search there (top of the
-/// year, or the most relevant of the `-f` period); without it, each one's
+/// most `research.redditsubs`. With the login, Reddit's own search there (the
+/// most relevant of the year, or of the `-f` period); without it, each one's
 /// top threads of the year, on topic only.
 #[allow(clippy::too_many_arguments)]
 async fn subreddits(
@@ -251,11 +251,8 @@ async fn subreddits(
         let label = format!("{}a{}", p.label, i + 1);
         let rec = Some(recorder.labeled(&label));
         if login {
-            let period = match &freshness {
-                Some(f) => format!("most relevant of the past {f}"),
-                None => "top of the year".to_string(),
-            };
-            let q = format!("r/{sub} search, {period}: {}", p.query);
+            let period = freshness.as_deref().unwrap_or("year");
+            let q = format!("r/{sub} search, most relevant of the past {period}: {}", p.query);
             out.planned.push(Planned::local(&p, label.clone(), q.clone(), Mode::Community, "reddit-login", SAME));
             let (query, freshness) = (p.query.clone(), freshness.clone());
             set.spawn(raw::scope(rec, async move {
@@ -275,7 +272,7 @@ async fn subreddits(
         out.planned.push(Planned::local(&p, label.clone(), q.clone(), Mode::Community, "reddit", SAME));
         let (app, topic) = (app.clone(), p.query.clone());
         set.spawn(raw::scope(rec, async move {
-            let r = crate::providers::reddit::subreddit_top(&app, &sub, std::time::Duration::from_secs(30))
+            let r = crate::providers::reddit::subreddit_top(&app, &sub, "year", std::time::Duration::from_secs(30))
                 .await
                 .map(|list| local_response("reddit", &q, Mode::Community, crate::relevance::keep(list, &topic)))
                 .map_err(crate::errors::SearchError::Config);

@@ -1,0 +1,23 @@
+{
+  "query": "restic prune memory",
+  "results": [
+    {
+      "date": "2026-07-06T11:34:15Z",
+      "position": 1,
+      "site_name": "forum.restic.net",
+      "snippet": "the repository index (i.e. information about every blob stored in the repo)\n- check all snapshots/trees for used/unused blobs\n- remove or repack pack files to reduce the number of unused blobs and",
+      "title": "Restic prune/check reliably OOM-crashing 8GB TrueNAS box",
+      "url": "https://forum.restic.net/t/restic-prune-check-reliably-oom-crashing-8gb-truenas-box/10913"
+    },
+    {
+      "date": "2026-01-15T17:09:43Z",
+      "position": 2,
+      "site_name": "forum.restic.net",
+      "snippet": "[0:04] 100.00%  17188 / 17188 packs processed\nused:             368715 blobs / 266.441 GiB\nunused:            23927 blobs / 14.020 GiB\ntotal:            392642 blobs / 280.461 GiB\nunused size:",
+      "title": "Repository size increased by nearly 90Gb after forget and prune",
+      "url": "https://forum.restic.net/t/repository-size-increased-by-nearly-90gb-after-forget-and-prune/10613/7"
+    }
+  ],
+  "total_results": 10,
+  "page": 0
+}

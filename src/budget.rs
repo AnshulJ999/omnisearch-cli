@@ -330,8 +330,8 @@ impl Width {
 
 /// The default standard set, in order: free multi-engine, Exa (semantic,
 /// paced), You.com (plentiful), Parallel (expiring), Brave (own index),
-/// Tavily; Jina and Linkup stand in when one is held back.
-pub const STANDARD: &[&str] = &["donsetch", "exa", "youcom", "parallel", "brave", "tavily", "jina", "linkup"];
+/// Tavily; Jina, Linkup and Keenable stand in when one is held back.
+pub const STANDARD: &[&str] = &["donsetch", "exa", "youcom", "parallel", "brave", "tavily", "jina", "linkup", "keenable"];
 
 /// The engines picked for one query, and why the others were left out.
 pub struct Picked {
@@ -434,7 +434,7 @@ pub fn preferred_count(engine: &str) -> u16 {
         "donsetch" => 12,
         "youtube" | "xai" | "perplexity" => 10,
         // Billed per call whatever the count (Parallel: expiring credits).
-        "tavily" | "brave" | "youcom" | "linkup" | "jina" | "parallel" | "serpapi" => 20,
+        "tavily" | "brave" | "youcom" | "linkup" | "jina" | "parallel" | "serpapi" | "keenable" => 20,
         "github" | "ghissues" | "reddit" | "hackernews" => 20,
         _ => 10,
     }

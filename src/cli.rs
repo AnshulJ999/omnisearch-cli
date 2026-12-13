@@ -15,6 +15,7 @@ use clap::{Args, Parser, Subcommand};
         osearch grep <words>             search the last run's pages\n\
         osearch wait <run>               wait for a run's background work (start it as a background command)\n\
         osearch runs --find <topic>      was this researched before?\n\
+        osearch reddit top <subreddit>   a subreddit's top posts: score, comments, date, thread\n\
         osearch research \"question\"      the engines' own research agents (costly: ask the user first)\n\
         osearch ui                       the web UI: search, past runs, how it works, settings\n\n\
         Every run is archived (raw engine answers, every page, a results index) under\n\
@@ -75,15 +76,18 @@ pub enum Commands {
         /// Optional ScrapeCreators platforms allowed for these URLs (tiktok,instagram,youtubesc,facebook,threads)
         #[arg(long, value_delimiter = ',')]
         platforms: Vec<String>,
-        /// Keep the paid hosted readers (Jina, Firecrawl) out
+        /// Keep the hosted readers (Jina, Keenable, TinyFish, Firecrawl) out
         #[arg(long)]
         no_paid: bool,
-        /// One fetcher only: site, donsetch, direct, stealth, moli, obscura, chromium, crawl4ai, jina, firecrawl, wayback
+        /// One fetcher only: site, donsetch, direct, stealth, moli, obscura, chromium, crawl4ai, jina, keenable, tinyfish, firecrawl, wayback
         #[arg(long)]
         via: Option<String>,
-        /// Hosted readers (Firecrawl, Jina) read the pages fresh instead of from their cache
+        /// Hosted readers (Jina, Keenable, TinyFish, Firecrawl) read the pages fresh instead of from their cache
         #[arg(long)]
         fresh: bool,
+        /// With --parent: read these pages again although the run has them; each new copy gets its own page number
+        #[arg(long)]
+        refetch: bool,
     },
 
     /// The engines' own research agents (Tavily, You.com, Exa, Parallel) as background tasks. Costly: without --approved it only prints the cost estimate
@@ -223,6 +227,12 @@ pub enum Commands {
         compress: bool,
     },
 
+    /// Reddit without a question: a subreddit's top posts
+    Reddit {
+        #[command(subcommand)]
+        action: RedditAction,
+    },
+
     /// Log in to a site in a browser window; its cookies are used at every tier
     Login(LoginArgs),
 
@@ -244,11 +254,14 @@ pub enum Commands {
         probe: bool,
     },
 
-    /// Update the outside tools (donsetch, Obscura) and show the others
+    /// Install the programs osearch reads pages with (donsetch, moli, Obscura), or bring them to the versions this osearch was tested with
     Update {
-        /// Only show versions and what would change
+        /// Only show the installed, tested and newest versions
         #[arg(long)]
         check: bool,
+        /// Install the newest versions instead of the tested ones
+        #[arg(long, conflicts_with = "check")]
+        latest: bool,
     },
 
     /// Engines and fetchers, with their modes and whether each is configured
@@ -262,6 +275,21 @@ pub enum Commands {
 
     /// Clear the 5-minute search cache
     CacheClear,
+}
+
+#[derive(Subcommand)]
+pub enum RedditAction {
+    /// The top posts of a subreddit, best first
+    Top {
+        /// Its name (r/selfhosted or selfhosted)
+        subreddit: String,
+        /// day, week, month, year or all
+        #[arg(long, visible_alias = "since", default_value = "month", value_parser = ["day", "week", "month", "year", "all"])]
+        period: String,
+        /// How many posts (up to 1000)
+        #[arg(long, default_value = "50")]
+        limit: usize,
+    },
 }
 
 /// `osearch help run` / `osearch run --help`: printed with the defaults of the
@@ -290,7 +318,8 @@ Other fields, all optional:\n\
 \x20\x20width             standard or wide (default {width}); leave it out\n\
 \x20\x20fetch_time        seconds the fetching may take (default {fetchtime}); slower pages finish in the background\n\
 \x20\x20via               fetch every page with one fetcher only (slower, skips osearch's own order: rarely right)\n\
-\x20\x20no_paid_readers, no_cache, fresh   keep paid readers out, skip the 5-minute search cache, read pages fresh\n\
+\x20\x20no_paid_readers, no_cache, fresh   keep hosted readers out, skip the 5-minute search cache, read pages fresh\n\
+\x20\x20refetch           read `urls` again although the run has them\n\
 \x20\x20reddit_login      community: the logged-in Reddit search, deeper (default: {redditlogin})\n\
 \x20\x20subreddits        subreddits community queries search inside, beside the ones osearch finds\n\
 \x20\x20code_search       GitHub code search for the queries' words\n\

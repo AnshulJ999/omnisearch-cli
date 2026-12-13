@@ -38,6 +38,7 @@ pub async fn run(app: Arc<AppContext>, probe: bool, json: bool) -> bool {
     let archive = std::path::PathBuf::from(&cfg.paths.archive);
     let writable = std::fs::create_dir_all(archive.join("runs")).is_ok();
     checks.push(check("archive", writable, archive.display().to_string()));
+    crate::fetch::browser::repair_crwl_path();
     for t in Tool::ALL {
         let v = tools::version(t).await;
         let path = tools::locate(t).map(|p| p.display().to_string()).unwrap_or_default();
@@ -46,7 +47,7 @@ pub async fn run(app: Arc<AppContext>, probe: bool, json: bool) -> bool {
             v.is_some(),
             match v {
                 Some(v) => format!("{v} [{path}]"),
-                None => "not installed (osearch update installs donsetch and obscura)".into(),
+                None => "not installed (osearch update installs donsetch, moli and obscura)".into(),
             },
         ));
     }

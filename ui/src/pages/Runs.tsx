@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router";
 import DataTable from "@/components/DataTable";
 import { Badge, Card, Empty, ErrorBox, Loading, PageHeader } from "@/components/ui";
 import { get } from "@/lib/api";
-import { runTime, usd, when } from "@/lib/format";
+import { duration, runTime, usd, when } from "@/lib/format";
 import type { RunRow } from "@/lib/types";
 
 const columns: ColumnDef<RunRow, unknown>[] = [
@@ -15,6 +15,16 @@ const columns: ColumnDef<RunRow, unknown>[] = [
     cell: ({ row }) => <span className="whitespace-nowrap text-muted">{when(runTime(row.original.id))}</span>,
   },
   {
+    id: "active",
+    header: "Active time",
+    accessorFn: (r) => r.active_s ?? -1,
+    cell: ({ row }) => {
+      const s = row.original.active_s;
+      return s === null ? <span className="text-muted">–</span> : <span className="whitespace-nowrap" title="Searching, reading pages and writing the synthesis. Gaps between rounds are not counted.">{duration(s)}</span>;
+    },
+    meta: { num: true },
+  },
+  {
     id: "topic",
     header: "Topic",
     accessorFn: (r) => `${r.topic} ${r.queries.join(" ")}`,
@@ -23,7 +33,7 @@ const columns: ColumnDef<RunRow, unknown>[] = [
         <Link to={`/runs/${encodeURIComponent(row.original.id)}`} className="font-medium hover:text-accent hover:underline" onClick={(e) => e.stopPropagation()}>
           {row.original.topic || row.original.id}
         </Link>
-        {row.original.queries.length > 1 && <div className="mt-0.5 truncate text-xs text-muted">{row.original.queries.length} questions: {row.original.queries.slice(0, 3).join(" · ")}</div>}
+        {row.original.queries.length > 1 && <div className="mt-0.5 truncate text-xs text-muted">{row.original.queries.length} searches: {row.original.queries.slice(0, 3).join(" · ")}</div>}
       </div>
     ),
   },

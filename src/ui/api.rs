@@ -149,7 +149,8 @@ async fn set_config(Json(body): Json<SetBody>) -> Answer {
 }
 
 /// Every run, newest first, its rounds folded into one row.
-async fn runs() -> Json<Value> {
+async fn runs(State(state): State<Arc<UiState>>) -> Json<Value> {
+    let active = tokio::task::spawn_blocking(move || state.insights.active()).await.unwrap_or_default();
     let indexed = crate::run::all_runs();
     let mut lines = indexed.clone();
     lines.extend(crate::run::unfinished_runs(&indexed));
@@ -162,7 +163,8 @@ async fn runs() -> Json<Value> {
                 "queries": [], "urls": 0, "pages": 0, "cost_usd": 0.0,
             })
         });
-        row["rounds"] = json!(row["rounds"].as_u64().unwrap_or(0) + 1);
+        // A fetch joining a round is listed under that round.
+        row["rounds"] = json!(row["rounds"].as_u64().unwrap_or(0).max(l.round as u64));
         row["urls"] = json!(row["urls"].as_u64().unwrap_or(0).max(l.urls as u64));
         row["pages"] = json!(row["pages"].as_u64().unwrap_or(0) + l.pages as u64);
         row["cost_usd"] = json!(row["cost_usd"].as_f64().unwrap_or(0.0) + l.cost_usd);
@@ -176,6 +178,7 @@ async fn runs() -> Json<Value> {
         .map(|mut r| {
             let dir = root.join(r["id"].as_str().unwrap_or(""));
             r["synthesis"] = json!(dir.join("synthesis.md").is_file());
+            r["active_s"] = json!(active.get(r["id"].as_str().unwrap_or("")));
             r
         })
         .collect();

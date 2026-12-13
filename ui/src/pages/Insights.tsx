@@ -69,7 +69,7 @@ export default function InsightsPage() {
         <Stat label="Runs" value={num(runs.length)} sub={`${runs.filter((r) => r.synthesis).length} with a synthesis`} />
         <Stat label="Pages read" value={num(pagesOk)} sub={`${pct(pagesOk, pagesOk + pagesFailed)} of those picked`} />
         <Stat label="Text read" value={tokens(runs.reduce((s, r) => s + r.tokens, 0))} sub="tokens" />
-        <Stat label="Median run" value={ms(median * 1000)} sub="first call to last call" />
+        <Stat label="Median run" value={ms(median * 1000)} sub="time at work" />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-2">

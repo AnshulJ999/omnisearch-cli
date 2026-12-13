@@ -7,8 +7,9 @@ use super::spec::{FilterSupport, Price};
 use super::{Adapter, Call, Output, ProviderSpec};
 use crate::context::AppContext;
 use crate::errors::SearchError;
-use crate::types::{Mode, SearchResult};
+use crate::types::{FailureCategory, Mode, SearchResult};
 use async_trait::async_trait;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,6 +32,20 @@ pub static SPEC: ProviderSpec = ProviderSpec {
         included_results: 0,
     },
 };
+
+/// Two questions at a time: dev.to refuses bursts.
+static TURN: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+/// Set by its first HTTP 429: the limit outlasts a run, so nothing more is asked.
+static LIMITED: AtomicBool = AtomicBool::new(false);
+
+fn limited() -> SearchError {
+    SearchError::Upstream {
+        provider: "devto",
+        status: 429,
+        category: FailureCategory::RateLimit,
+        message: "dev.to is rate-limiting this machine; not asked again in this run".into(),
+    }
+}
 
 pub struct DevTo {
     ctx: Arc<AppContext>,
@@ -69,15 +84,26 @@ impl Adapter for DevTo {
     }
 
     async fn call(&self, call: &Call<'_>) -> Result<Output, SearchError> {
+        let _turn = TURN.acquire().await;
         let mut found: Vec<(i64, SearchResult)> = Vec::new();
         for tag in tags(call.query) {
+            if LIMITED.load(Ordering::Relaxed) {
+                return Err(limited());
+            }
             let resp = super::send(self, call.timeout, || {
                 self.ctx
                     .client
                     .get("https://dev.to/api/articles")
                     .query(&[("tag", tag.as_str()), ("top", "365"), ("per_page", "30")])
             })
-            .await?;
+            .await
+            .map_err(|e| {
+                if e.category() != FailureCategory::RateLimit {
+                    return e;
+                }
+                LIMITED.store(true, Ordering::Relaxed);
+                limited()
+            })?;
             let list: serde_json::Value = resp.json().await.unwrap_or_default();
             for a in list.as_array().into_iter().flatten() {
                 let Some(url) = a["url"].as_str() else { continue };

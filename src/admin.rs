@@ -183,28 +183,69 @@ async fn import_crwl(sites: Vec<String>, account: &str) -> Result<i32, SearchErr
 // ---------------------------------------------------------------------------
 // update
 
-const DONSETCH_REPO: &str = "dondai44423/donsetch";
-const OBSCURA_REPO: &str = "h4ckf0r0day/obscura";
-const MOLI_REPO: &str = "lexmount/moli";
-const MOLI_ASSET: &str = "moli-x86_64-pc-windows-msvc.zip";
-/// The Obscura build tested on this machine: no rendering, stealth on.
-const OBSCURA_ASSET: &str = "obscura-x86_64-windows-no-render-stealth.zip";
-const DONSETCH_ASSET: &str = "donsetch-win32-x64.tar.gz";
+/// An outside tool `osearch update` installs: its repository and the version
+/// this osearch was tested with.
+struct Release {
+    tool: Tool,
+    repo: &'static str,
+    tested: &'static str,
+}
 
-async fn newest_release(app: &AppContext, repo: &str) -> Result<serde_json::Value, String> {
-    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=5");
+const RELEASES: [Release; 3] = [
+    Release { tool: Tool::Donsetch, repo: "dondai44423/donsetch", tested: "5.7.13" },
+    Release { tool: Tool::Moli, repo: "lexmount/moli", tested: "1.1.31" },
+    Release { tool: Tool::Obscura, repo: "h4ckf0r0day/obscura", tested: "0.2.9" },
+];
+
+/// The archive of a tool's release for an operating system and CPU (the
+/// names of `std::env::consts`). Windows on ARM runs the x64 build of a tool
+/// that has no ARM one.
+fn asset(tool: Tool, os: &str, arch: &str) -> Option<String> {
+    let short = match arch {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        _ => return None,
+    };
+    Some(match (tool, os) {
+        (Tool::Donsetch, "windows") => "donsetch-win32-x64.tar.gz".into(),
+        (Tool::Donsetch, "macos") => format!("donsetch-darwin-{short}.tar.gz"),
+        (Tool::Donsetch, "linux") => format!("donsetch-linux-{short}.tar.gz"),
+        (Tool::Moli, "windows") => format!("moli-{arch}-pc-windows-msvc.zip"),
+        (Tool::Moli, "macos") => format!("moli-{arch}-apple-darwin.tar.gz"),
+        (Tool::Moli, "linux") => format!("moli-{arch}-unknown-linux-gnu.tar.gz"),
+        // The build without page rendering, with stealth.
+        (Tool::Obscura, "windows") => "obscura-x86_64-windows-no-render-stealth.zip".into(),
+        (Tool::Obscura, "macos" | "linux") => format!("obscura-{arch}-{os}-no-render-stealth.tar.gz"),
+        _ => return None,
+    })
+}
+
+/// The first dotted number in a text (`DonSeTch 5.7.13`, `v1.1.31`), part by
+/// part, so versions compare as numbers.
+fn version_in(text: &str) -> Vec<u32> {
+    text.split(|c: char| !c.is_ascii_digit() && c != '.')
+        .find(|w| w.contains('.') && w.starts_with(|c: char| c.is_ascii_digit()))
+        .map(|w| w.split('.').filter_map(|n| n.parse().ok()).collect())
+        .unwrap_or_default()
+}
+
+/// One release from GitHub's API; its own message when it answers with an
+/// error (a rate limit, a missing version).
+async fn release(app: &AppContext, repo: &str, which: &str) -> Result<serde_json::Value, String> {
     let resp = app
         .client
-        .get(&url)
+        .get(format!("https://api.github.com/repos/{repo}/releases/{which}"))
         .header("Accept", "application/vnd.github+json")
         .timeout(Duration::from_secs(20))
         .send()
         .await
         .map_err(|e| e.to_string())?;
-    let list: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
-    list.as_array()
-        .and_then(|a| a.iter().find(|r| r["draft"].as_bool() != Some(true)).cloned())
-        .ok_or_else(|| format!("no releases listed for {repo}"))
+    let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    if v["tag_name"].is_string() {
+        Ok(v)
+    } else {
+        Err(format!("{repo} {which}: {}", v["message"].as_str().unwrap_or("no release in the answer")))
+    }
 }
 
 async fn download(app: &AppContext, url: &str, to: &Path) -> Result<(), String> {
@@ -221,13 +262,8 @@ async fn download(app: &AppContext, url: &str, to: &Path) -> Result<(), String> 
     std::fs::write(to, &bytes).map_err(|e| e.to_string())
 }
 
-fn asset_url(release: &serde_json::Value, name: &str) -> Option<String> {
-    release["assets"]
-        .as_array()?
-        .iter()
-        .find(|a| a["name"] == name)?["browser_download_url"]
-        .as_str()
-        .map(str::to_string)
+fn find_asset<'a>(release: &'a serde_json::Value, name: &str) -> Option<&'a serde_json::Value> {
+    release["assets"].as_array()?.iter().find(|a| a["name"] == name)
 }
 
 /// Unpack an archive with the system `tar` (bsdtar on Windows reads zip).
@@ -274,133 +310,85 @@ fn install_files(from: &Path, to: &Path) -> Result<Vec<String>, String> {
     Ok(files)
 }
 
-async fn install(app: &AppContext, repo: &str, asset: &str, tool: &str) -> Result<String, String> {
-    let release = newest_release(app, repo).await?;
+/// Install one release of a tool into OmniSearch's tools folder, its archive
+/// checked against the SHA256 GitHub publishes for it.
+async fn install(app: &AppContext, r: &Release, release: &serde_json::Value) -> Result<String, String> {
+    let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
+    let name = asset(r.tool, os, arch).ok_or_else(|| format!("{} has no build for {os} on {arch}", r.tool.name()))?;
     let tag = release["tag_name"].as_str().unwrap_or("?").to_string();
-    let url = asset_url(&release, asset).ok_or_else(|| format!("{tag} has no {asset}"))?;
+    let file = find_asset(release, &name).ok_or_else(|| format!("{tag} has no {name}"))?;
+    let url = file["browser_download_url"].as_str().ok_or_else(|| format!("{tag}: no address for {name}"))?;
     let work = crate::config::data_dir()
         .join("browser-tmp")
         .join(format!("dl-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-    let archive = work.join(asset);
-    download(app, &url, &archive).await?;
-    // donsetch publishes a SHA256 next to the archive: check it.
-    if let Some(sum_url) = asset_url(&release, &format!("{asset}.sha256")) {
-        let sum_file = work.join("sum.sha256");
-        download(app, &sum_url, &sum_file).await?;
-        let want = std::fs::read_to_string(&sum_file)
-            .unwrap_or_default()
-            .split_whitespace()
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        let got = sha256_of(&archive).await?;
-        if want.is_empty() || want != got {
+    let archive = work.join(&name);
+    download(app, url, &archive).await?;
+    if let Some(want) = file["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")) {
+        let got = sha256_of(&archive)?;
+        if !want.eq_ignore_ascii_case(&got) {
             let _ = std::fs::remove_dir_all(&work);
-            return Err(format!("SHA256 mismatch for {asset}: published {want}, downloaded {got}"));
+            return Err(format!("SHA256 mismatch for {name}: published {want}, downloaded {got}"));
         }
     }
     let unpacked = work.join("x");
     unpack(&archive, &unpacked).await?;
-    let files = install_files(&unpacked, &tools::tools_dir().join(tool))?;
+    let files = install_files(&unpacked, &tools::tools_dir().join(r.tool.name()))?;
     let _ = std::fs::remove_dir_all(&work);
     Ok(format!("{tag} ({} files)", files.len()))
 }
 
-/// SHA256 through the system's `certutil` (Windows) or `sha256sum`.
-async fn sha256_of(path: &Path) -> Result<String, String> {
-    let out = if cfg!(windows) {
-        tokio::process::Command::new("certutil")
-            .args(["-hashfile"])
-            .arg(path)
-            .arg("SHA256")
-            .output()
-            .await
-    } else {
-        tokio::process::Command::new("sha256sum").arg(path).output().await
-    }
-    .map_err(|e| e.to_string())?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    text.lines()
-        .map(|l| l.trim().replace(' ', "").to_ascii_lowercase())
-        .find(|l| l.len() == 64 && l.chars().all(|c| c.is_ascii_hexdigit()))
-        .or_else(|| {
-            text.split_whitespace()
-                .next()
-                .filter(|w| w.len() == 64)
-                .map(str::to_ascii_lowercase)
-        })
-        .ok_or_else(|| format!("cannot hash {}", path.display()))
+fn sha256_of(path: &Path) -> Result<String, String> {
+    use sha2::Digest;
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    Ok(sha2::Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect())
 }
 
-pub async fn update(app: Arc<AppContext>, check: bool) -> Result<i32, SearchError> {
-    for t in Tool::ALL {
-        let where_ = tools::locate(t)
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "not installed".into());
-        let v = tools::version(t).await.unwrap_or_default();
-        println!("{:<9} {v}  [{where_}]", t.name());
-    }
-    if check {
-        for (repo, name) in [(DONSETCH_REPO, "donsetch"), (MOLI_REPO, "moli"), (OBSCURA_REPO, "obscura")] {
-            match newest_release(&app, repo).await {
-                Ok(r) => println!("newest {name} release: {}", r["tag_name"].as_str().unwrap_or("?")),
-                Err(e) => println!("{name}: cannot check ({e})"),
-            }
-        }
-        return Ok(0);
-    }
+/// `osearch update`: install the tools osearch needs, or bring them to the
+/// versions it was tested with (`latest`: the newest). A newer one already
+/// installed is kept. `check` only shows the versions.
+pub async fn update(app: Arc<AppContext>, check: bool, latest: bool) -> Result<i32, SearchError> {
     let mut failed = false;
-    // donsetch updates itself (SHA256 check, backup, `donsetch rollback`);
-    // installed here first when missing.
-    match tools::locate(Tool::Donsetch) {
-        Some(_) => match tools::run(Tool::Donsetch, &["update".to_string()], Duration::from_secs(600)).await {
-            Ok(r) => {
-                let text = r.stdout_text() + &r.stderr;
-                println!("donsetch update: {}", text.trim().lines().last().unwrap_or("done"));
-                failed |= r.code != Some(0);
+    for r in &RELEASES {
+        let name = r.tool.name();
+        let installed = tools::version(r.tool).await.unwrap_or_default();
+        let shown = if installed.is_empty() { "not installed".to_string() } else { installed.clone() };
+        if check {
+            let newest = match release(&app, r.repo, "latest").await {
+                Ok(v) => v["tag_name"].as_str().unwrap_or("?").to_string(),
+                Err(e) => format!("unknown ({e})"),
+            };
+            println!("{name:<9} {shown} · tested with osearch: {} · newest: {newest}", r.tested);
+            continue;
+        }
+        let which = if latest { "latest".to_string() } else { format!("tags/v{}", r.tested) };
+        let own = tools::tools_dir().join(name).is_dir();
+        // The tested version needs no look at GitHub when it is there.
+        if own && !latest && version_in(&installed) >= version_in(r.tested) {
+            println!("{name:<9} {shown}, up to date (tested with osearch: {})", r.tested);
+            continue;
+        }
+        let done = match release(&app, r.repo, &which).await {
+            Ok(v) if own && version_in(&installed) >= version_in(v["tag_name"].as_str().unwrap_or("")) => {
+                println!("{name:<9} {shown}, up to date");
+                continue;
             }
+            Ok(v) => install(&app, r, &v).await,
+            Err(e) => Err(e),
+        };
+        match done {
+            Ok(v) => println!("{name:<9} installed {v}"),
             Err(e) => {
-                println!("donsetch update failed: {e}");
-                failed = true;
-            }
-        },
-        None => match install(&app, DONSETCH_REPO, DONSETCH_ASSET, "donsetch").await {
-            Ok(v) => println!("donsetch installed: {v}"),
-            Err(e) => {
-                println!("donsetch install failed: {e}");
-                failed = true;
-            }
-        },
-    }
-    // moli and Obscura: replaced when a newer release exists (a checksum is
-    // checked when the release publishes one).
-    for (tool, repo, asset) in [(Tool::Moli, MOLI_REPO, MOLI_ASSET), (Tool::Obscura, OBSCURA_REPO, OBSCURA_ASSET)] {
-        let name = tool.name();
-        let installed = tools::version(tool).await.unwrap_or_default();
-        match newest_release(&app, repo).await {
-            Ok(r) => {
-                let tag = r["tag_name"].as_str().unwrap_or("").trim_start_matches('v').to_string();
-                let own = tools::tools_dir().join(name);
-                if !installed.contains(&tag) || !own.is_dir() {
-                    match install(&app, repo, asset, name).await {
-                        Ok(v) => println!("{name} installed: {v}"),
-                        Err(e) => {
-                            println!("{name} install failed: {e}");
-                            failed = true;
-                        }
-                    }
-                } else {
-                    println!("{name} is current ({tag})");
-                }
-            }
-            Err(e) => {
-                println!("{name}: cannot check ({e})");
+                println!("{name:<9} failed: {e}");
                 failed = true;
             }
         }
     }
-    println!("crawl4ai, yt-dlp and gh are updated by their own installers (pip, yt-dlp -U, winget)");
+    for t in [Tool::Crwl, Tool::YtDlp, Tool::Gh] {
+        let v = tools::version(t).await.unwrap_or_else(|| "not installed (optional)".into());
+        println!("{:<9} {v}", t.name());
+    }
+    println!("crawl4ai, yt-dlp and gh are installed and updated by their own installers (pip, yt-dlp -U, your package manager).");
     Ok(if failed { 1 } else { 0 })
 }
 
@@ -441,7 +429,7 @@ pub fn providers(app: &Arc<AppContext>) {
         );
     }
     println!(
-        "\nfetch tiers: 0 site doors · 1 donsetch {} / direct / stealth · 2 {} {} / chromium {} · 3 crawl4ai {} / jina / firecrawl",
+        "\nfetch tiers: 0 site doors · 1 donsetch {} / direct / stealth · 2 {} {} / chromium {} · 3 crawl4ai {} / jina / keenable / tinyfish / firecrawl",
         mark(tools::locate(Tool::Donsetch).is_some()),
         crate::fetch::browser::light().map_or("light browser off", |t| t.name()),
         mark(crate::fetch::browser::light().is_some()),
@@ -455,5 +443,50 @@ fn mark(b: bool) -> &'static str {
         "(ok)"
     } else {
         "(missing)"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Archive names as the three projects publish them: every system this
+    /// osearch is built for gets one.
+    #[test]
+    fn every_system_gets_an_archive_that_exists() {
+        const PUBLISHED: &[&str] = &[
+            "donsetch-darwin-arm64.tar.gz",
+            "donsetch-darwin-x64.tar.gz",
+            "donsetch-linux-arm64.tar.gz",
+            "donsetch-linux-x64.tar.gz",
+            "donsetch-win32-x64.tar.gz",
+            "moli-aarch64-apple-darwin.tar.gz",
+            "moli-aarch64-pc-windows-msvc.zip",
+            "moli-aarch64-unknown-linux-gnu.tar.gz",
+            "moli-x86_64-apple-darwin.tar.gz",
+            "moli-x86_64-pc-windows-msvc.zip",
+            "moli-x86_64-unknown-linux-gnu.tar.gz",
+            "obscura-aarch64-linux-no-render-stealth.tar.gz",
+            "obscura-aarch64-macos-no-render-stealth.tar.gz",
+            "obscura-x86_64-linux-no-render-stealth.tar.gz",
+            "obscura-x86_64-macos-no-render-stealth.tar.gz",
+            "obscura-x86_64-windows-no-render-stealth.zip",
+        ];
+        for os in ["windows", "linux", "macos"] {
+            for arch in ["x86_64", "aarch64"] {
+                for r in &RELEASES {
+                    let name = asset(r.tool, os, arch).unwrap();
+                    assert!(PUBLISHED.contains(&name.as_str()), "{os} {arch}: {name}");
+                    assert!(os == "windows" || !(name.contains("win32") || name.contains("windows")), "{os}: {name}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn versions_compare_as_numbers() {
+        assert_eq!(version_in("DonSeTch 5.7.13"), vec![5, 7, 13]);
+        assert!(version_in("moli 1.1.31") > version_in("v1.1.4"));
+        assert!(version_in("installed") < version_in("0.2.9"));
     }
 }

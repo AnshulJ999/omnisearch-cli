@@ -25,12 +25,14 @@ A working baseline from one person's daily use, published for others to fork and
 
 ## Install
 
-Download a release for your platform, or build it (below). Then:
+Download the archive for your system from [Releases](https://github.com/AnshulJ999/omnisearch-cli/releases), unpack it, and put `osearch` somewhere on your `PATH`, or build it (below). There are builds for Windows, Linux (glibc 2.35 or newer) and macOS, each for Intel/AMD and ARM. The binaries are not signed, so Windows SmartScreen or macOS Gatekeeper may ask before the first start. Then:
 
 ```
-osearch update     # fetches the outside tools osearch drives (donsetch, moli)
+osearch update     # installs the programs osearch reads pages with (donsetch, moli, Obscura)
 osearch doctor     # what is set up: keys, tools, browser, archive
 ```
+
+`osearch update` installs the versions this release was tested with, each download checked against its published SHA256; `osearch update --latest` installs the newest ones.
 
 **Keys.** osearch works with no keys at all (donsetch's keyless search, Reddit, Hacker News, GitHub through `gh`, the Wayback Machine). Each key you add brings in another engine. Set them as environment variables, or in a `KEY=value` file named by `paths.envfile`:
 
@@ -41,6 +43,8 @@ osearch doctor     # what is set up: keys, tools, browser, archive
 | Tavily | `TAVILY_API_KEY` | |
 | You.com | `YDC_API_KEY` | |
 | Linkup | `LINKUP_API_KEY` | |
+| Keenable | `KEENABLE_API_KEY` | its own web index; also reads pages that wall other fetchers |
+| TinyFish | `TINYFISH_API_KEY` | web, news and papers; also a page reader |
 | Parallel | `PARALLEL_API_KEY` | |
 | Jina | `JINA_API_KEY` | search, reader, reranker, DeepSearch |
 | Serper | `SERPER_API_KEY` | Google results |

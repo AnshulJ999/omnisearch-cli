@@ -72,7 +72,21 @@ fn run_help_asked() -> bool {
         || matches!(args.as_slice(), [a, b] if a == "run" && (b == "--help" || b == "-h"))
 }
 
+/// A reader that stops early (`osearch ... | head`) closes our output: that
+/// ends the program quietly, not as a crash.
+fn end_quietly_on_closed_output() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let text = info.payload().downcast_ref::<String>().map(String::as_str).unwrap_or_default();
+        if text.starts_with("failed printing to stdout") {
+            std::process::exit(0);
+        }
+        default(info);
+    }));
+}
+
 fn main() {
+    end_quietly_on_closed_output();
     // The keys file sets environment variables, which must happen before
     // any other thread starts.
     if let Ok(c) = config::load_config() {
@@ -215,6 +229,7 @@ fn search_request(questions: Vec<(Option<String>, String)>, o: cli::QueryOpts) -
         },
         subreddits: o.subreddits,
         fresh: o.fresh,
+        refetch: false,
     }
 }
 
@@ -281,10 +296,12 @@ async fn run(cli: Cli, app: Arc<AppContext>) -> Result<i32, errors::SearchError>
             no_paid,
             via,
             fresh,
+            refetch,
             ..
         } => {
             let req = research::Request {
                 fresh,
+                refetch,
                 topic: format!("fetch {}", urls.first().cloned().unwrap_or_default()),
                 parent,
                 urls,
@@ -384,7 +401,10 @@ async fn run(cli: Cli, app: Arc<AppContext>) -> Result<i32, errors::SearchError>
             let ok = doctor::run(app, probe, json).await;
             Ok(if ok { 0 } else { 1 })
         }
-        Commands::Update { check } => admin::update(app, check).await,
+        Commands::Update { check, latest } => admin::update(app, check, latest).await,
+        Commands::Reddit { action: cli::RedditAction::Top { subreddit, period, limit } } => {
+            providers::reddit::top_command(&app, &subreddit, &period, limit, json).await
+        }
         Commands::Providers => {
             admin::providers(&app);
             Ok(0)

@@ -159,13 +159,30 @@ async fn youcom_usage(ctx: &AppContext, key: String) -> Result<serde_json::Value
     reading(cents.map(|c| c / 100.0), "usd", serde_json::json!({}))
 }
 
-/// Jina: the dashboard's own endpoint (undocumented, so a failure is only a
-/// missing reading). Only the wallet balance is kept: the answer also holds
-/// the account's name and address.
+/// Jina: the lookup its own dashboard uses (undocumented, so a failure is
+/// only a missing reading). Only the wallet balance is kept: the answer also
+/// holds the account's email.
 async fn jina_usage(ctx: &AppContext, key: String) -> Result<serde_json::Value, String> {
-    let url = format!("https://embeddings-dashboard-api.jina.ai/api/v1/api_key/fe_user?api_key={key}");
-    let v = get_json(ctx, &url, None, None).await?;
-    reading(num(v.pointer("/wallet/total_balance")), "tokens", serde_json::json!({}))
+    let resp = ctx
+        .client
+        .post("https://billing.jina.ai/api/v1/api_keys/lookup")
+        .json(&serde_json::json!({ "api_keys": [key] }))
+        .timeout(USAGE_TIMEOUT)
+        .send()
+        .await
+        .map_err(|e| e.without_url().to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    reading(num(v.pointer("/data/0/wallet/total_balance")), "tokens", serde_json::json!({}))
+}
+
+/// Keenable: GET https://api.keenable.ai/v1/billing: the USD value left of
+/// the monthly allowance and any credits; one search or page is $0.004.
+async fn keenable_usage(ctx: &AppContext, key: String) -> Result<serde_json::Value, String> {
+    let v = get_json(ctx, "https://api.keenable.ai/v1/billing", None, Some(("X-API-Key", &key))).await?;
+    reading(num(v.pointer("/account/balance/available/amount")).map(|usd| (usd / 0.004).round()), "requests", serde_json::json!({}))
 }
 
 /// Serper: GET https://google.serper.dev/account -> { balance, rateLimit }
@@ -192,6 +209,7 @@ fn fetcher(name: &str) -> Option<(UsageFetch, bool)> {
         "youcom" => |ctx, key| Box::pin(youcom_usage(ctx, key)),
         "jina" => |ctx, key| Box::pin(jina_usage(ctx, key)),
         "serper" => |ctx, key| Box::pin(serper_usage(ctx, key)),
+        "keenable" => |ctx, key| Box::pin(keenable_usage(ctx, key)),
         _ => return None,
     };
     Some((f, name == "brave"))

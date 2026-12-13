@@ -1,0 +1,183 @@
+[
+ {
+  "kind": "Listing",
+  "data": {
+   "children": [
+    {
+     "kind": "t3",
+     "data": {
+      "id": "1abcde0",
+      "title": "An example thread",
+      "author": "poster",
+      "subreddit": "example",
+      "num_comments": 9,
+      "score": 13,
+      "created_utc": 1794248711.0,
+      "selftext": "The post, in **markdown**, with a [link](https://example.com/).",
+      "permalink": "/r/example/comments/1abcde0/an_example_thread/",
+      "url": "https://www.reddit.com/r/example/comments/1abcde0/an_example_thread/",
+      "is_self": true,
+      "over_18": false
+     }
+    }
+   ]
+  }
+ },
+ {
+  "kind": "Listing",
+  "data": {
+   "children": [
+    {
+     "kind": "t1",
+     "data": {
+      "id": "c000001",
+      "author": "poster",
+      "score": 2,
+      "created_utc": 1794251840.0,
+      "body": "Reply 1, with **bold** text &amp; an entity.",
+      "parent_id": "t3_1abcde0",
+      "link_id": "t3_1abcde0",
+      "depth": 0,
+      "replies": ""
+     }
+    },
+    {
+     "kind": "t1",
+     "data": {
+      "id": "c000002",
+      "author": "reader1",
+      "score": 2,
+      "created_utc": 1794253944.0,
+      "body": "Reply 2, with **bold** text &amp; an entity.",
+      "parent_id": "t3_1abcde0",
+      "link_id": "t3_1abcde0",
+      "depth": 0,
+      "replies": {
+       "kind": "Listing",
+       "data": {
+        "children": [
+         {
+          "kind": "t1",
+          "data": {
+           "id": "c000003",
+           "author": "poster",
+           "score": 2,
+           "created_utc": 1794254184.0,
+           "body": "Reply 3, with **bold** text &amp; an entity.",
+           "parent_id": "t1_c000002",
+           "link_id": "t3_1abcde0",
+           "depth": 1,
+           "replies": ""
+          }
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "kind": "t1",
+     "data": {
+      "id": "c000004",
+      "author": "reader2",
+      "score": 2,
+      "created_utc": 1794254483.0,
+      "body": "Reply 4, with **bold** text &amp; an entity.",
+      "parent_id": "t3_1abcde0",
+      "link_id": "t3_1abcde0",
+      "depth": 0,
+      "replies": {
+       "kind": "Listing",
+       "data": {
+        "children": [
+         {
+          "kind": "t1",
+          "data": {
+           "id": "c000005",
+           "author": "poster",
+           "score": 2,
+           "created_utc": 1794254574.0,
+           "body": "Reply 5, with **bold** text &amp; an entity.",
+           "parent_id": "t1_c000004",
+           "link_id": "t3_1abcde0",
+           "depth": 1,
+           "replies": ""
+          }
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "kind": "t1",
+     "data": {
+      "id": "c000006",
+      "author": "reader3",
+      "score": 2,
+      "created_utc": 1794258047.0,
+      "body": "Reply 6, with **bold** text &amp; an entity.",
+      "parent_id": "t3_1abcde0",
+      "link_id": "t3_1abcde0",
+      "depth": 0,
+      "replies": {
+       "kind": "Listing",
+       "data": {
+        "children": [
+         {
+          "kind": "t1",
+          "data": {
+           "id": "c000007",
+           "author": "poster",
+           "score": 1,
+           "created_utc": 1794259432.0,
+           "body": "Reply 7, with **bold** text &amp; an entity.",
+           "parent_id": "t1_c000006",
+           "link_id": "t3_1abcde0",
+           "depth": 1,
+           "replies": ""
+          }
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "kind": "t1",
+     "data": {
+      "id": "c000008",
+      "author": "reader4",
+      "score": 2,
+      "created_utc": 1794263176.0,
+      "body": "Reply 8, with **bold** text &amp; an entity.",
+      "parent_id": "t3_1abcde0",
+      "link_id": "t3_1abcde0",
+      "depth": 0,
+      "replies": {
+       "kind": "Listing",
+       "data": {
+        "children": [
+         {
+          "kind": "t1",
+          "data": {
+           "id": "c000009",
+           "author": "poster",
+           "score": 1,
+           "created_utc": 1794265100.0,
+           "body": "Reply 9, with **bold** text &amp; an entity.",
+           "parent_id": "t1_c000008",
+           "link_id": "t3_1abcde0",
+           "depth": 1,
+           "replies": ""
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  }
+ }
+]
