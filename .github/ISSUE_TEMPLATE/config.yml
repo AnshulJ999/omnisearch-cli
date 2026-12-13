@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: How osearch works, in detail
+    url: https://github.com/AnshulJ999/omnisearch-cli/blob/main/docs/REFERENCE.md
+    about: Every engine, command, and setting.
+  - name: Report a security problem
+    url: https://github.com/AnshulJ999/omnisearch-cli/security/advisories/new
+    about: Please report these privately.

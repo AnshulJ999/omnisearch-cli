@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest something osearch should do, or an engine to add
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task or problem, in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: How you picture it working. Rough ideas are fine. For a new engine, link its API docs and say if it has a free plan.

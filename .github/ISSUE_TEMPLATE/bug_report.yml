@@ -1,0 +1,42 @@
+name: Bug report
+description: Something in osearch isn't working as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: The command you ran
+      placeholder: 'osearch "community: is the framework 16 worth it"'
+      render: shell
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Your system
+      options:
+        - Windows
+        - Windows on ARM
+        - macOS, Apple silicon
+        - macOS, Intel
+        - Linux
+        - Linux on ARM
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From `osearch --version`.
+      placeholder: osearch 1.0.0
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: What osearch printed, and `osearch doctor` if something seems missing. Remove anything private first; pages read through a saved login can contain your account details.
+      render: text
