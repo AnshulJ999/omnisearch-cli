@@ -75,6 +75,20 @@ jobs:
       - name: Build
         run: cargo build --release --target ${{ matrix.target }}
 
+      # A cross-compiled build cannot start on the machine that built it.
+      - name: Check that it starts
+        if: matrix.target != 'aarch64-pc-windows-msvc'
+        shell: bash
+        env:
+          OMNISEARCH_HOME: ${{ runner.temp }}/osearch-home
+        run: |
+          osearch="target/${{ matrix.target }}/release/osearch"
+          "$osearch" --version
+          # The network part only warns: GitHub may rate-limit the runner.
+          "$osearch" update || echo "::warning::osearch update failed on ${{ matrix.target }}"
+          "$osearch" doctor || true
+          "$osearch" fetch https://example.com/ || echo "::warning::osearch fetch failed on ${{ matrix.target }}"
+
       - name: Package
         shell: bash
         run: |
