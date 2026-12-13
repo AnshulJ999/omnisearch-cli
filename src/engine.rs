@@ -43,9 +43,11 @@ pub async fn run(
     if !spent.is_empty() {
         adapters.retain(|a| !spent.contains_key(a.name()));
         if let Some(list) = only.as_mut() {
-            list.retain(|e| !spent.contains_key(e.as_str()));
+            let asked = std::mem::take(list);
+            *list = asked.iter().filter(|e| !spent.contains_key(e.as_str())).cloned().collect();
             if list.is_empty() {
-                return Err(SearchError::AllProvidersFailed { failed: spent.into_values().collect(), cost: None });
+                let failed = asked.iter().filter_map(|e| spent.get(e.as_str()).cloned()).collect();
+                return Err(SearchError::AllProvidersFailed { failed, cost: None });
             }
         }
     }

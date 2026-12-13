@@ -30,10 +30,15 @@ fn check(item: &str, ok: bool, detail: impl Into<String>) -> Check {
 pub async fn run(app: Arc<AppContext>, probe: bool, json: bool) -> bool {
     let mut checks: Vec<Check> = Vec::new();
     let cfg = &app.config;
+    let envfile = &cfg.paths.envfile;
     checks.push(check(
         "keys file",
-        std::path::Path::new(&cfg.paths.envfile).is_file(),
-        cfg.paths.envfile.clone(),
+        envfile.is_empty() || std::path::Path::new(envfile).is_file(),
+        if envfile.is_empty() {
+            "none set: keys come from the environment (paths.envfile names a KEY=value file)".to_string()
+        } else {
+            envfile.clone()
+        },
     ));
     let archive = std::path::PathBuf::from(&cfg.paths.archive);
     let writable = std::fs::create_dir_all(archive.join("runs")).is_ok();
@@ -42,22 +47,29 @@ pub async fn run(app: Arc<AppContext>, probe: bool, json: bool) -> bool {
     for t in Tool::ALL {
         let v = tools::version(t).await;
         let path = tools::locate(t).map(|p| p.display().to_string()).unwrap_or_default();
+        let optional = match t {
+            Tool::Crwl => Some("crawl4ai, for hard bot walls: pip install crawl4ai"),
+            Tool::YtDlp => Some("for YouTube search and captions"),
+            Tool::Gh => Some("the GitHub CLI, for GitHub searches and pages; sign in with gh auth login"),
+            _ => None,
+        };
         checks.push(check(
             t.name(),
-            v.is_some(),
-            match v {
-                Some(v) => format!("{v} [{path}]"),
-                None => "not installed (osearch update installs donsetch, moli and obscura)".into(),
+            v.is_some() || optional.is_some(),
+            match (v, optional) {
+                (Some(v), _) => format!("{v} [{path}]"),
+                (None, Some(what)) => format!("not installed (optional: {what})"),
+                (None, None) => "not installed: run `osearch update`".into(),
             },
         ));
     }
     let chromium = crate::fetch::browser::chromium_path();
     checks.push(check(
         "chromium",
-        chromium.is_some(),
+        true,
         chromium
             .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "no Playwright Chromium found (tools.chromium sets a path)".into()),
+            .unwrap_or_else(|| "not found (optional, for pages moli cannot render: npx playwright install chromium, or set tools.chromium)".into()),
     ));
     let store = crate::cookies::load();
     checks.push(check(

@@ -20,7 +20,9 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, target: x86_64-pc-windows-msvc, archive: zip }
-          - { os: windows-11-arm, target: aarch64-pc-windows-msvc, archive: zip }
+          # Built on x64: BoringSSL has no assembly Visual Studio can build on
+          # ARM, and only leaves it out when cross-compiling.
+          - { os: windows-latest, target: aarch64-pc-windows-msvc, archive: zip }
           # The oldest Ubuntu offered: a build runs on that glibc and newer.
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, archive: tar.gz }
           - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, archive: tar.gz }
@@ -53,7 +55,9 @@ jobs:
 
       - name: Native build tools (macOS)
         if: runner.os == 'macOS'
-        run: brew install cmake llvm && echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
+        # The runner has CMake, and Xcode brings libclang; Homebrew's LLVM
+        # takes very long to install on Intel.
+        run: echo "LIBCLANG_PATH=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" >> "$GITHUB_ENV"
 
       - name: Native build tools (Windows)
         if: runner.os == 'Windows'
@@ -61,6 +65,7 @@ jobs:
         run: |
           choco install -y nasm
           echo "C:/Program Files/NASM" >> "$GITHUB_PATH"
+          echo "C:/Program Files/LLVM/bin" >> "$GITHUB_PATH"
           echo "LIBCLANG_PATH=C:/Program Files/LLVM/bin" >> "$GITHUB_ENV"
 
       - name: Test
